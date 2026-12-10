@@ -126,6 +126,12 @@ function inspect(options, state, logPath) {
         log('skipped already failed at ' + size + ' bytes: ' + logPath);
         return 'failed';
     }
+    if (size === entry.offset && entry.published.length) {
+        // A restart on a finished log: the offset is at the end and the PBO is
+        // already published, so there is nothing to convert.
+        log('skipped already converted (' + entry.published.length + ' published): ' + logPath);
+        return 'skipped';
+    }
     const age = Date.now() - fs.statSync(logPath).mtimeMs;
     if (age < options.stableMs) {
         log('seen ' + logPath + ' waiting for stability (' + age + ' ms of ' + options.stableMs + ')');
