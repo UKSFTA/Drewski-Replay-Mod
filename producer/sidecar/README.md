@@ -93,12 +93,26 @@ conversion or a missing log in `--once` mode.
 ## Tests
 
 ```
-node producer/sidecar/tests/watch.cjs --fixture <recorded server log> --game "/path/to/Arma 3"
+ARMA3_PATH="/path/to/Arma 3" SIDECAR_FIXTURE=/path/to/server.rpt \
+  node producer/sidecar/tests/watch.cjs
 ```
 
-The fixture is a recorded log and is not committed. The cases cover a complete
-log, a second run that skips, a partial log, an unstable log, an unsupported
-extension and the duplicate publish guard.
+`ARMA3_PATH` names the client installation. The default is
+`/ext/SteamLibrary/steamapps/common/Arma 3`. `SIDECAR_FIXTURE` names a recorded
+log. The default is `producer/sidecar/tests/fixtures/server.rpt`, which git
+ignores. `--game` and `--fixture` override both.
+
+The cases that convert a log need the client installation, the tool and a
+recorded log. When one is absent the suite prints one line that names the
+variable to set, and it skips those cases only. Every other case builds a
+synthetic log and a state file in the test's own temp folder, so it passes on
+any host and in CI.
+
+The synthetic cases cover a partial log, a log inside the stability window, an
+unsupported extension, a finished log that a state entry already marks as
+converted, and the publish contract. The conversion cases cover a complete log,
+a second run that skips by name, and a duplicate publish that leaves the
+exports folder and the published hash unchanged.
 
 ## Reproducibility
 
