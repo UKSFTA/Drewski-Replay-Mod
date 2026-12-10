@@ -43,10 +43,12 @@ The in-game menus are embedded in each exported mission. Convert a new replay to
 4. Run `hemtt check -p -e`, then `hemtt build --no-bin`. The addons contain config, stringtables and RTM files only, so they do not need binarization. The build output is `.hemttout/build`.
 5. To compare the HEMTT output with the previous payload, add `--legacy-pbo "<new output folder>"` to step 3. Then run `node viewer/tests/compare-viewer.cjs "<new output folder>" .hemttout/build`. The comparison checks the addon set, the PBO prefixes, the member names, the class sets and the stringtable keys.
 6. For a signed distribution, stage matching signed PBOs and their public key under `viewer/@DrewskiReplayMod`. The server installer checks `scripts/viewer-hashes.json` against that directory. Keep private keys outside the checkout. A local build produces no signature. Signing is a separate step.
-7. Run the [validation checks](../validation/README.md). Create a Windows ZIP with `.\scripts\Package-Windows.ps1 -DestinationZip <new-zip-outside-checkout>`. The packager verifies every archived file against its staged source.
+7. Run the [validation checks](../validation/README.md). Create a Windows ZIP with `.\scripts\Package-Windows.ps1 -DestinationZip <new-zip-outside-checkout> -ViewerRelease <release-zip>`. The release ZIP comes from `.\scripts\Release-Viewer.ps1`. The packager stages the release at `viewer\@DrewskiReplayMod` and checks every staged file against `scripts/viewer-hashes.json`. It then verifies every archived file against its staged source.
 
 HEMTT adds the project prefix to each PBO file name. The build produces `dr_br103_goggles.pbo`, `dr_dr364seats.pbo` and `dr_dr_portable.pbo`. The PBO prefix inside each file does not change: `br103_goggles`, `dr364seats` and `dr_portable`.
 
-`scripts/viewer-hashes.json` and `scripts/Install-Viewer.ps1` still expect the older file names. Do not point the installer at a HEMTT build until both files change. An upgraded server folder must also remove the previous `<addon>.pbo` files. Otherwise the game loads two copies of the same classes.
+`scripts/viewer-hashes.json` and `scripts/Install-Viewer.ps1` use the HEMTT file names. An upgrade moves the previous `<addon>.pbo` files and the old key into `@DrewskiReplayMod/.drewski-replay-backup-<timestamp>` before it installs. The game then loads one copy of each class.
+
+The release ZIP bytes are not reproducible because HEMTT stamps `meta.cpp` with a `timestamp`. The PBOs and `mod.cpp` are byte-stable, and they are what `scripts/viewer-hashes.json` pins.
 
 The Windows ZIP places the executable and start guide at its root. **viewer** contains the launcher mod, **docs** contains user instructions and notices, and **Support** holds the producer, recorder, scripts and Node runtime. The source tree keeps these components at the root for editing.
