@@ -14,7 +14,15 @@ const os = require('node:os');
 const path = require('node:path');
 
 const hemtt = process.env.HEMTT || 'hemtt';
-const addons = ['br103_goggles', 'dr_portable', 'dr364seats'];
+// Expected PBO prefix per addon. `br103_goggles` moved from the flat legacy
+// prefix to the project path so the addon needs no `ignore_pboprefix` exception;
+// it holds a single config and nothing references its files. The other two keep
+// their flat prefixes, because replays reference \dr364seats\p<n>.rtm.
+const addons = {
+    br103_goggles: 'dr\\addons\\br103_goggles',
+    dr_portable: 'dr_portable',
+    dr364seats: 'dr364seats',
+};
 const repository = path.resolve(__dirname, '..', '..');
 const metadata = new Set(['$PBOPREFIX$', 'properties.txt']);
 
@@ -79,7 +87,7 @@ function compare(addon, legacyDirectory, buildDirectory, scratch) {
     const legacy = unpack(legacyPbo, path.join(scratch, 'legacy-' + addon));
     const built = unpack(buildPbo, path.join(scratch, 'build-' + addon));
 
-    assert.equal(built.prefix, legacy.prefix, addon + ': PBO prefix differs');
+    assert.equal(built.prefix, addons[addon], addon + ': PBO prefix differs from the expected value');
     assert.deepEqual([...built.files.keys()].sort(), [...legacy.files.keys()].sort(), addon + ': member set differs');
 
     for (const [name, data] of legacy.files) {
@@ -112,7 +120,7 @@ function main(argv) {
         throw new Error('Usage: node viewer/tests/compare-viewer.cjs <legacy-dir> <.hemttout/build>');
     }
     const builtPbos = fs.readdirSync(path.join(buildDirectory, 'addons')).filter(name => name.endsWith('.pbo')).sort();
-    assert.deepEqual(builtPbos, addons.map(name => 'dr_' + name + '.pbo').sort(), 'HEMTT addon set differs from the legacy addon set');
+    assert.deepEqual(builtPbos, Object.keys(addons).map(name => 'dr_' + name + '.pbo').sort(), 'HEMTT addon set differs from the legacy addon set');
     assert.ok(
         fs.readFileSync(path.join(buildDirectory, 'mod.cpp')).equals(fs.readFileSync(path.join(legacyDirectory, 'mod.cpp'))),
         'mod.cpp differs',
@@ -120,7 +128,7 @@ function main(argv) {
 
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'viewer-compare-'));
     try {
-        for (const addon of addons) {
+        for (const addon of Object.keys(addons)) {
             const summary = compare(addon, legacyDirectory, buildDirectory, scratch);
             console.log(addon + ': prefix=' + summary.prefix + ' members=' + summary.members
                 + ' classes=' + summary.classes + ' keys=' + summary.keys);
