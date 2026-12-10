@@ -89,9 +89,12 @@ the server's `mpmissions` folder, or pack on a workstation and upload the file.
 
 ### 4. Start the server with the log captured
 
-Do not pass `-noLogs`. This server build writes the recorder rows to the error
-stream and the banner to standard output, so merge both streams into one file
-named `server.rpt`.
+Do not pass `-noLogs`. Logging is the recording channel: a test run with
+`-noLogs` produced no recorder row in the captured stream and none in
+`server_console.log`. Enable logging for recorded operations, and remove the
+captured file after the export. This server build writes the recorder rows to
+the error stream and the banner to standard output, so merge both streams into
+one file named `server.rpt`.
 
 ```
 cd "/srv/arma/Arma 3 Server"
@@ -163,7 +166,7 @@ open **Singleplayer → Scenarios**. Proton playback has not been tested.
 | Exit code `4` | The conversion failed. Read the message above it and keep the log file. |
 | The converter refuses the log | The file ends in `.log`. Rename the captured stream to `server.rpt`. |
 | A missing model or class in game | A mod folder name differs in case from the `-mod=` value. Match the folder on disk exactly. |
-| No replay after a round | The server ran with `-noLogs`, or the mission had no recorder. |
+| No replay after a round | The server ran with `-noLogs`, or the mission had no recorder. Logging is the recording channel. |
 | `Couldn't find a valid ICU package` | The container image has no ICU. Install `libicu72` or use the sidecar image. |
 | The server starts but loads no mission | `-autoInit` needs `persistent = 1` in `server.cfg`. |
 
