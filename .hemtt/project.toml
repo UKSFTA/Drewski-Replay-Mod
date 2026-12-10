@@ -6,6 +6,9 @@ author = "Drewski Replay Mod"
 major = 3
 minor = 7
 patch = 1
+# The release script builds from an export with no .git, so the version must not
+# depend on the commit. The PBO bytes then depend on content only.
+git_hash = 0
 
 [hemtt.build]
 optional_mod_folders = false
