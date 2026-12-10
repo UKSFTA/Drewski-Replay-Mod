@@ -53,6 +53,58 @@ A complete run takes about three minutes on a local server, and most of that is 
 - **Public keys.** Copy the mod's `.bikey` file from its `keys` folder into the server's `keys` folder. Keep the file name.
 - **The viewer mod.** Copy `@DrewskiReplayMod` into the server folder, or use the Steam Workshop copy, and add it to the server mod list.
 
+### Server-side export sidecar
+
+A unit that runs Arma in Docker can convert on the host. The sidecar runs as a
+second container beside the Arma container, reads the shared log, and writes
+finished replay PBOs to an `exports` folder that SFTP can reach.
+
+1. **Share the log.** Start the Arma container so that both streams reach one
+   file, named `server.rpt`. This build writes the recorder rows to the error
+   stream, so one redirect is not enough:
+
+   ```
+   sh -c 'exec ./arma3server_x64 -server -config=/arma/server.cfg \
+       -profiles=/logs/profiles -mpmissions=drewski-mission/missions -autoInit \
+       > /logs/server.rpt 2>&1'
+   ```
+
+   `exec` keeps the server process id, so a stop signal reaches Arma. Mount the
+   same `logs` folder into the Arma container. `-mpmissions` accepts only a path
+   relative to the server directory, so copy the mission beside the server
+   binary first.
+2. **Run the sidecar.** It needs four mounts: the log read-only, an `exports`
+   folder, a `state` folder, and a client installation or just its
+   `Addons/anims_f_data.pbo` read-only. The dedicated server package animation
+   file is a different variant and cannot feed the bake.
+
+   ```
+   docker build -f producer/sidecar/Dockerfile -t drewski-replay-sidecar .
+   docker run -d --restart unless-stopped \
+     -v /srv/arma/logs:/logs:ro -v /srv/arma/exports:/exports -v /srv/arma/state:/state \
+     -v "/path/to/Arma 3/Addons/anims_f_data.pbo:/game/Addons/anims_f_data.pbo:ro" \
+     drewski-replay-sidecar
+   ```
+
+   `producer/sidecar/docker-compose.example.yml` shows both services. The
+   container never uses the Docker socket. The image is pinned, because the PBO
+   hash depends on the container's compression library.
+
+   Run the sidecar as the SFTP account, or SFTP cannot replace the files it
+   writes. Use `--user "$(id -u):$(id -g)"`, or the `user:` value in compose,
+   and make the host `exports` and `state` folders writable by that account:
+   `install -d -o "$UID" -g "$GID" -m 0750 exports state`. The image has no
+   built-in user id.
+3. **Download the replay.** Point SFTP at the host folder behind `exports`. Each
+   round adds one PBO and one `.pbo.json` receipt. The sidecar never overwrites
+   an existing file, and its state file stops a restart from publishing the same
+   replay twice.
+
+A host that runs Arma with `-noLogs`, hides the log from the container, or
+allows no second container has no export here. Download the log and convert it
+on a PC with a client installation instead. The sidecar logs `failed` and names
+the missing log.
+
 ### Containers and Proton
 
 The converter is a self-contained binary. Any container with a writable temporary folder runs it. Mount the folders it needs:
