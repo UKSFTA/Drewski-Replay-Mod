@@ -10,9 +10,7 @@ masks.Full='pelvis spine spine1 spine2 spine3 camera weapon launcher neck neck1 
 const {limits,mounts,xml,key,storage,className,keyName} = require('../../producer/portable/lib/registry.cjs');
 const native = require('../../producer/bake/lib/motion-config.json');
 const flags='aiming="";aimingBody="";head="";weaponIK=0;leftHandIKBeg=0;leftHandIKEnd=0;leftHandIKCurve[]={0};rightHandIKBeg=0;rightHandIKEnd=0;rightHandIKCurve[]={0};variantsPlayer[]={};variantsAI[]={};connectTo[]={};interpolateTo[]={};interpolateWith[]={};';
-function build(root) {
-  const addons=path.join(root,'addons');
-  fs.mkdirSync(addons,{recursive:true});
+function assets() {
   const states=[], defaults=[], defaultPath=native.amovpercmstpsraswrfldnon.file;
   for(const [mask,count] of Object.entries(limits))for(let i=0;i<count;i++){
     const slot=storage(mask,i);
@@ -31,6 +29,11 @@ function build(root) {
     'class DRTemplate:AmovPknlMstpSrasWrflDnon{looped=0;static=1;preload=0;speed=-10000;'+flags+'};'+states.join('\n')+'};};\n'+
     leases.map(l=>'class DRMoves'+l+':CfgMovesMaleSdr{};').join('')+'\nclass CfgVehicles{class B_Soldier_F;'+
     leases.map(l=>'class DRCarrier'+l+':B_Soldier_F{scope=1;moves="DRMoves'+l+'";};').join('')+'};';
-  savePbo(path.join(addons,'dr_portable.pbo'),[member('config.cpp',config),member('stringtable.xml',xml(defaults))],'dr_portable');
+  return [['config.cpp',Buffer.from(config)],['stringtable.xml',Buffer.from(xml(defaults))]];
 }
-module.exports = { build };
+function build(root) {
+  const addons=path.join(root,'addons');
+  fs.mkdirSync(addons,{recursive:true});
+  savePbo(path.join(addons,'dr_portable.pbo'),assets().map(([name,data])=>member(name,data)),'dr_portable');
+}
+module.exports = { build, assets };

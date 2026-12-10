@@ -1,31 +1,15 @@
 [
   {
-    "path": "addons/br103_goggles.pbo",
-    "sha256": "38f6f37646bbd355c831af33f71bb03d1c9987c9ef4ddcb69a6461da2de97f1b"
+    "path": "addons/dr_br103_goggles.pbo",
+    "sha256": "d317089dcd2b746e0d0bda1aa8e0708e3c9b6b69c352478dd9059d9b058f8ef0"
   },
   {
-    "path": "addons/br103_goggles.pbo.DrewskiReplayMod2026.bisign",
-    "sha256": "b6001fc5f88ad4e0f85f59c24fd609137f29433866ed7064ec522668eee0f425"
+    "path": "addons/dr_dr_portable.pbo",
+    "sha256": "092debf58c8ee4512d0d4cf86bbbecda86f38ff392c2137f6a2d240e17ec33e7"
   },
   {
-    "path": "addons/dr_portable.pbo",
-    "sha256": "d2b151a43d12b41a3f64da055d0c8fd8a1b1cd9347e3e224122a9967d5b73ba0"
-  },
-  {
-    "path": "addons/dr_portable.pbo.DrewskiReplayMod2026.bisign",
-    "sha256": "e7fd5ca7fdb59c37ab09af089bab8544c10c0dc5b5bba5140fad3ddc8f8270d7"
-  },
-  {
-    "path": "addons/dr364seats.pbo",
-    "sha256": "84926bf7c0db7386841b546133a218924ed32afdc3db55769d4a4899a467d661"
-  },
-  {
-    "path": "addons/dr364seats.pbo.DrewskiReplayMod2026.bisign",
-    "sha256": "ba29b655c26e51632dcf5a8f160e451b7c3909ef2de0abcc73440ca4e534837a"
-  },
-  {
-    "path": "keys/DrewskiReplayMod2026.bikey",
-    "sha256": "b7eec9a8042617ead12d114962233b560fd742158ae87ee925e20b1eccc3618a"
+    "path": "addons/dr_dr364seats.pbo",
+    "sha256": "e72bb8845f67a542eef04ffb5635f8eab6b95d9625f847a35d71707f6f02c29e"
   },
   {
     "path": "mod.cpp",

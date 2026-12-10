@@ -1,0 +1,26 @@
+name = "Drewski Replay Mod"
+prefix = "dr"
+author = "Drewski Replay Mod"
+
+[version]
+major = 3
+minor = 7
+patch = 1
+# The release script builds from an export with no .git, so the version must not
+# depend on the commit. The PBO bytes then depend on content only.
+git_hash = 0
+
+[hemtt.build]
+optional_mod_folders = false
+
+# L-C05 false positive: the computed DRTemplate states inherit the game state
+# amovpknlmstpsraswrfldnon. Arma resolves class names without case and the
+# generated text must stay byte-identical to the released addon.
+[lints.config]
+external_parent_case = false
+
+# L-L01 false positive: the dr_portable stringtable is machine generated with
+# 49,408 keys on one line; HEMTT's canonical pretty form would add about 6 MB
+# to every download for a formatting change nobody maintains by hand.
+[lints.stringtables]
+sorted = false
