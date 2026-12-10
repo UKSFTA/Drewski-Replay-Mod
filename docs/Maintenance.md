@@ -31,7 +31,7 @@ Desktop app  app/ReplayTools.cs
 | Playback and scrubbing | `producer/runtime/replay/bootstrap.sqf`, `player.sqf` and `seek-state.sqf` | Forward and backward seeks, repeated requests and actor restoration |
 | In-game menus | `navigation.sqf` for the roster and guide, `hud.sqf` for the timeline, `lighting.sqf` and `portrait-ui.sqf` for lighting | In-game replay UI probe |
 | Camera input | `producer/runtime/replay/camera.sqf` and `manual-camera.sqf` | Follow, mounts, deliberate release and key guide |
-| Shared addon | `viewer/addon-source/` and `viewer/build-viewer.cjs` | Rebuild, compare addon contents and verify server installation |
+| Shared addon | `addons/`, `viewer/generate-hemtt.cjs` and `.hemtt/project.toml` | Rebuild, compare addon contents and verify server installation |
 
 The in-game menus are embedded in each exported mission. Convert a new replay to exercise a template change. Existing PBOs keep their embedded scripts. Legacy 3.6.5 conversions have a separate compatibility path in `direct.cjs`.
 
@@ -39,7 +39,14 @@ The in-game menus are embedded in each exported mission. Convert a new replay to
 
 1. Run `.\Build.ps1` in Windows PowerShell to compile the WPF executable with the .NET Framework compiler.
 2. Use `.\scripts\Prepare-Runtime.ps1 -NodeArchive <upstream-zip>` to stage the pinned Windows x64 Node runtime. Supply `-LegacyArchiveReader <reader-exe>` to include the supported BRL reader. The script validates the input digests.
-3. To build the viewer payload, run `node viewer/build-viewer.cjs "<Arma 3 installation>" "<new output folder>"`. For a signed distribution, stage matching signed PBOs and their public key under `viewer/@DrewskiReplayMod`. The server installer checks `scripts/viewer-hashes.json` against that directory. Keep private keys outside the checkout.
-4. Run the [validation checks](../validation/README.md). Create a Windows ZIP with `.\scripts\Package-Windows.ps1 -DestinationZip <new-zip-outside-checkout>`. The packager verifies every archived file against its staged source.
+3. Generate the viewer addon sources with `node viewer/generate-hemtt.cjs "<Arma 3 folder>"`. The generator writes `addons/dr_portable` and `addons/dr364seats` from the installed game. Git ignores both folders and the generator rebuilds them on demand. The generator stays outside the HEMTT hooks because HEMTT hooks cannot run Node.
+4. Run `hemtt check -p -e`, then `hemtt build --no-bin`. The addons contain config, stringtables and RTM files only, so they do not need binarization. The build output is `.hemttout/build`.
+5. To compare the HEMTT output with the previous payload, add `--legacy-pbo "<new output folder>"` to step 3. Then run `node viewer/tests/compare-viewer.cjs "<new output folder>" .hemttout/build`. The comparison checks the addon set, the PBO prefixes, the member names, the class sets and the stringtable keys.
+6. For a signed distribution, stage matching signed PBOs and their public key under `viewer/@DrewskiReplayMod`. The server installer checks `scripts/viewer-hashes.json` against that directory. Keep private keys outside the checkout. A local build produces no signature. Signing is a separate step.
+7. Run the [validation checks](../validation/README.md). Create a Windows ZIP with `.\scripts\Package-Windows.ps1 -DestinationZip <new-zip-outside-checkout>`. The packager verifies every archived file against its staged source.
+
+HEMTT adds the project prefix to each PBO file name. The build produces `dr_br103_goggles.pbo`, `dr_dr364seats.pbo` and `dr_dr_portable.pbo`. The PBO prefix inside each file does not change: `br103_goggles`, `dr364seats` and `dr_portable`.
+
+`scripts/viewer-hashes.json` and `scripts/Install-Viewer.ps1` still expect the older file names. Do not point the installer at a HEMTT build until both files change. An upgraded server folder must also remove the previous `<addon>.pbo` files. Otherwise the game loads two copies of the same classes.
 
 The Windows ZIP places the executable and start guide at its root. **viewer** contains the launcher mod, **docs** contains user instructions and notices, and **Support** holds the producer, recorder, scripts and Node runtime. The source tree keeps these components at the root for editing.
