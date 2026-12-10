@@ -1,0 +1,13 @@
+name = "Drewski Replay Mod"
+prefix = "dr"
+author = "Drewski Replay Mod"
+
+[version]
+major = 3
+minor = 7
+patch = 1
+
+[hemtt.build]
+optional_mod_folders = false
+
+[hemtt.lint]

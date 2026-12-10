@@ -19,11 +19,10 @@ function build(game, output) {
     try {
         reader.build(stage);
         seats.build(base, stage);
-        const source = path.join(__dirname, 'addon-source');
-        const config = fs.readFileSync(path.join(source, 'goggles.cpp'));
+        const config = fs.readFileSync(path.join(__dirname, '..', 'addons', 'br103_goggles', 'config.cpp'));
         const goggles = writePbo([['config.cpp', config]], 'br103_goggles');
         fs.writeFileSync(path.join(stage, 'addons', 'br103_goggles.pbo'), goggles, { flag: 'wx' });
-        fs.copyFileSync(path.join(source, 'mod.cpp'), path.join(stage, 'mod.cpp'));
+        fs.copyFileSync(path.join(__dirname, '..', 'mod.cpp'), path.join(stage, 'mod.cpp'));
         fs.renameSync(stage, destination);
         console.log('Built unsigned viewer at ' + destination);
     } finally {
