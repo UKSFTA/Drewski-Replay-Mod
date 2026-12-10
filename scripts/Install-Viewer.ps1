@@ -51,7 +51,6 @@ Reject-Link $keyDir
 if ($key) { Reject-Link $key }
 if ($key -and [IO.File]::Exists($key)) { Require-Hash $key $keyRow[0].sha256 }
 $description=Join-Path $mod 'mod.cpp'
-$replaceDescription=$false
 # PBO names from the previous compressed build. They collide with the dr_*.pbo
 # names, so an upgrade moves them into a backup folder instead of refusing.
 $legacyNames=@('br103_goggles.pbo','dr364seats.pbo','dr_portable.pbo')
@@ -85,10 +84,7 @@ if ([IO.Directory]::Exists($mod)) {
         }
         Write-Output "Moved the previous viewer files to $backup"
     }
-    $previousDescription='e07fd26dad2e31a1d115d27f97fd15b0b40d00be5301d59bfc5ab34e01c694c2'
-    $replaceDescription=([IO.File]::Exists($description) -and (Get-FileHash -LiteralPath $description).Hash -eq $previousDescription)
     foreach ($row in $manifest) {
-        if ($row.path -eq 'mod.cpp' -and $replaceDescription) {continue}
         $target=Join-Path $mod $row.path
         if ([IO.File]::Exists($target)) { Require-Hash $target $row.sha256 } else { $missing+=$row.path }
     }
@@ -102,15 +98,6 @@ if ([IO.Directory]::Exists($mod)) {
 $stage = Join-Path $server ('.drewski-viewer-'+[guid]::NewGuid().ToString('N'))
 $keyTmp = Join-Path $keyDir ('.drewski-key-'+[guid]::NewGuid().ToString('N'))
 try {
-    if ($replaceDescription) {
-        $updated="$stage.cpp"
-        $previous="$stage.previous"
-        try {
-            [IO.File]::Copy((Join-Path $source 'mod.cpp'),$updated,$false)
-            Require-Hash $description $previousDescription
-            [IO.File]::Replace($updated,$description,$previous)
-        } finally { foreach ($temp in @($updated,$previous)) {if ([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}} }
-    }
     if (![IO.Directory]::Exists($mod)) {
         [void][IO.Directory]::CreateDirectory($stage)
         foreach ($row in $manifest) {
