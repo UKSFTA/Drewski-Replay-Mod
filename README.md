@@ -9,6 +9,7 @@ Drewski Replay Mod lets you revisit an Arma 3 operation from another player's pe
 **I want to…**
 
 - [Record a mission and share the replay](#record-a-mission-and-share-it) — I’m preparing an operation for my group.
+- [Record on a Linux server](docs/Server-admin-guide.md#linux-server) — the recorder and the converter run on Linux, without the Windows app.
 - [Watch a replay](#watch-a-replay) — I already have a replay file (`.pbo`).
 
 ### Record a mission and share it
