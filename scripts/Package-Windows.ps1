@@ -69,7 +69,7 @@ try {
     }
     # Only ship the runtime folders, manuals and their explicitly recognized file types.
     # QA runs, local settings and source-control metadata have no place in a release archive.
-    foreach ($relative in 'Drewski Replay Tools.exe','Start here.txt','docs/Using the toolkit.md','docs/Server-admin-guide.md','docs/Third-party notices.md','runtime/node.exe','runtime/NODE-LICENSE.txt','scripts/mission-files.cjs','scripts/Install-Viewer.ps1','scripts/viewer-hashes.json') {
+    foreach ($relative in 'Drewski Replay Tools.exe','Start here.txt','docs/Using the toolkit.md','docs/Server-admin-guide.md','docs/Third-party notices.md','runtime/node.exe','runtime/NODE-LICENSE.txt','scripts/mission-files.cjs','scripts/Install-Viewer.ps1','scripts/viewer-hashes.json','producer/cli/bin/win-x64/drewski-replay.exe') {
         $file=Join-Path $root $relative
         if (!([IO.File]::Exists($file))) {throw "Required distribution file is missing: $relative"}
         $files.Add($file)
@@ -78,7 +78,7 @@ try {
         $base=Join-Path $root $folder
         foreach($file in (Get-ChildItem -LiteralPath $base -Recurse -File)){
             $relative=$file.FullName.Substring($root.Length+1).Replace('\','/')
-            if($relative -match '/tests/|/AUDIT\.md$|/.*validation.*\.json$'){continue}
+            if($relative -match '/tests/|/AUDIT\.md$|/.*validation.*\.json$|^producer/cli/bin/'){continue}
             $allowed=$file.Extension -in '.sqf','.sqm','.hpp','.ext','.cs','.cpp','.ps1','.cjs','.txt','.md','.json'
             $allowed=$allowed -or ($relative -in 'producer/portable/lib/deflate.dll','producer/portable/lib/deflate-helper.exe','producer/rpt/BellumArchive.exe')
             if(!$allowed){throw "Unreviewed package member $relative"}
@@ -94,6 +94,7 @@ try {
     try {
         foreach($file in ($files | Sort-Object -Unique)){
             $rel=if($archiveNames.ContainsKey($file)){$archiveNames[$file]}else{$file.Substring($root.Length+1).Replace('\','/')}
+            $rel=$rel -replace '^producer/cli/bin/[^/]+/drewski-replay\.exe$','producer/cli/drewski-replay.exe'
             if ($rel -match '^(producer|recorder|runtime|scripts)/') { $rel='Support/'+$rel }
             $name='Drewski Replay Tools/'+$rel
             $members.Add($name,$file)
