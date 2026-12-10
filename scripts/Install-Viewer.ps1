@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$ServerDirectory)
+param(
+    [Parameter(Mandatory=$true)][string]$ServerDirectory,
+    [string]$SourceDirectory
+)
 $ErrorActionPreference = 'Stop'
 $server = (Get-Item -LiteralPath $ServerDirectory).FullName
 if (!(Test-Path -LiteralPath (Join-Path $server 'arma3server_x64.exe') -PathType Leaf) -and
@@ -8,12 +11,30 @@ if (!(Test-Path -LiteralPath (Join-Path $server 'arma3server_x64.exe') -PathType
 }
 $root = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 if ((Split-Path $root -Leaf) -eq 'Support') { $root = Split-Path $root -Parent }
-$source = (Resolve-Path -LiteralPath (Join-Path $root 'viewer\@DrewskiReplayMod')).Path
 $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'viewer-hashes.json') -Raw | ConvertFrom-Json
+$candidates = if ($SourceDirectory) { @($SourceDirectory) } else {
+    @((Join-Path $root 'viewer\@DrewskiReplayMod'), (Join-Path $root 'viewer'), $root)
+}
+$source = $null
+foreach ($candidate in $candidates) {
+    if (!(Test-Path -LiteralPath $candidate -PathType Container)) { continue }
+    $folder = (Resolve-Path -LiteralPath $candidate).Path
+    $complete = $true
+    foreach ($row in $manifest) {
+        if (!(Test-Path -LiteralPath (Join-Path $folder $row.path) -PathType Leaf)) { $complete = $false; break }
+    }
+    if ($complete) { $source = $folder; break }
+}
+if (!$source) {
+    throw 'Choose the folder that holds the viewer release, with mod.cpp and the addons folder. Pass it as -SourceDirectory.'
+}
 $mod = Join-Path $server '@DrewskiReplayMod'
 $keyDir = Join-Path $server 'keys'
-$keyName = 'DrewskiReplayMod2026.bikey'
-$key = Join-Path $keyDir $keyName
+# The public key is optional while the release is unsigned.
+$keyRow = @($manifest | Where-Object { $_.path -match '^keys/[^/]+\.bikey$' })
+if ($keyRow.Count -gt 1) { throw 'The integrity manifest names more than one server key.' }
+$keyName = if ($keyRow.Count -eq 1) { Split-Path -Leaf $keyRow[0].path } else { $null }
+$key = if ($keyName) { Join-Path $keyDir $keyName } else { $null }
 function Require-Hash($file,$hash) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file).Hash -ne $hash) {
         throw "Different or missing file: $file. Preserve the old copy and retry with the complete matching viewer."
@@ -27,10 +48,8 @@ function Reject-Link($path) {
 foreach ($row in $manifest) { Require-Hash (Join-Path $source $row.path) $row.sha256 }
 Reject-Link $mod
 Reject-Link $keyDir
-Reject-Link $key
-$keyHash = ($manifest | Where-Object { $_.path -eq "keys/$keyName" }).sha256
-if (!$keyHash) { throw 'Bundled server key is missing from the integrity manifest.' }
-if ([IO.File]::Exists($key)) { Require-Hash $key $keyHash }
+if ($key) { Reject-Link $key }
+if ($key -and [IO.File]::Exists($key)) { Require-Hash $key $keyRow[0].sha256 }
 $description=Join-Path $mod 'mod.cpp'
 $replaceDescription=$false
 if ([IO.Directory]::Exists($mod)) {
@@ -67,15 +86,19 @@ try {
             Require-Hash $dest $row.sha256
         }
         [IO.Directory]::Move($stage,$mod)
-        Write-Output "Installed signed mod in $mod"
+        Write-Output "Installed viewer mod in $mod"
     }
-    if (![IO.File]::Exists($key)) {
+    if ($key -and ![IO.File]::Exists($key)) {
         [void][IO.Directory]::CreateDirectory($keyDir)
         [IO.File]::Copy((Join-Path $source "keys/$keyName"),$keyTmp,$false)
-        Require-Hash $keyTmp $keyHash
+        Require-Hash $keyTmp $keyRow[0].sha256
         [IO.File]::Move($keyTmp,$key)
     }
-    Write-Output "Verified viewer files and public key. Add @DrewskiReplayMod to the server's regular mod preset."
+    if ($key) {
+        Write-Output "Verified viewer files and public key. Add @DrewskiReplayMod to the server's regular mod preset."
+    } else {
+        Write-Output "Verified viewer files. This release is unsigned, so no server key was installed. Add @DrewskiReplayMod to the server's regular mod preset."
+    }
 } finally {
     if ([IO.File]::Exists($keyTmp)) { [IO.File]::Delete($keyTmp) }
     # Remove only files from this invocation's unique staging directory.
