@@ -52,17 +52,51 @@ if ($key) { Reject-Link $key }
 if ($key -and [IO.File]::Exists($key)) { Require-Hash $key $keyRow[0].sha256 }
 $description=Join-Path $mod 'mod.cpp'
 $replaceDescription=$false
+# PBO names from the previous compressed build. They collide with the dr_*.pbo
+# names, so an upgrade moves them into a backup folder instead of refusing.
+$legacyNames=@('br103_goggles.pbo','dr364seats.pbo','dr_portable.pbo')
+$legacyKey=Join-Path $keyDir 'DrewskiReplayMod2026.bikey'
+$missing=@()
 if ([IO.Directory]::Exists($mod)) {
     Reject-Link $description
+    $addonDir=Join-Path $mod 'addons'
+    $legacy=@()
+    if ([IO.Directory]::Exists($addonDir)) {
+        foreach ($name in $legacyNames) {
+            $pattern=[regex]::Escape($name)
+            $legacy+=@(Get-ChildItem -LiteralPath $addonDir -File -Filter "$name*" |
+                Where-Object { $_.Name -eq $name -or $_.Name -match "^$pattern\..*\.bisign$" })
+        }
+    }
+    if ($legacy.Count -gt 0 -or [IO.File]::Exists($legacyKey)) {
+        $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+        $backup=Join-Path $mod ".drewski-replay-backup-$stamp"
+        $suffix=2
+        while ([IO.Directory]::Exists($backup)) { $backup=Join-Path $mod ".drewski-replay-backup-$stamp-$suffix"; $suffix++ }
+        if ($legacy.Count -gt 0) {
+            $backupAddons=Join-Path $backup 'addons'
+            [void][IO.Directory]::CreateDirectory($backupAddons)
+            foreach ($file in $legacy) { [IO.File]::Move($file.FullName,(Join-Path $backupAddons $file.Name)) }
+        }
+        if ([IO.File]::Exists($legacyKey)) {
+            $backupKeys=Join-Path $backup 'keys'
+            [void][IO.Directory]::CreateDirectory($backupKeys)
+            [IO.File]::Move($legacyKey,(Join-Path $backupKeys (Split-Path -Leaf $legacyKey)))
+        }
+        Write-Output "Moved the previous viewer files to $backup"
+    }
     $previousDescription='e07fd26dad2e31a1d115d27f97fd15b0b40d00be5301d59bfc5ab34e01c694c2'
     $replaceDescription=([IO.File]::Exists($description) -and (Get-FileHash -LiteralPath $description).Hash -eq $previousDescription)
     foreach ($row in $manifest) {
         if ($row.path -eq 'mod.cpp' -and $replaceDescription) {continue}
-        Require-Hash (Join-Path $mod $row.path) $row.sha256
+        $target=Join-Path $mod $row.path
+        if ([IO.File]::Exists($target)) { Require-Hash $target $row.sha256 } else { $missing+=$row.path }
     }
     $known = @($manifest | ForEach-Object { ($_.path -replace '\\','/') })
-    foreach ($addon in (Get-ChildItem -LiteralPath (Join-Path $mod 'addons') -File -Filter '*.pbo')) {
-        if ("addons/$($addon.Name)" -notin $known) { throw "Existing viewer also loads $($addon.Name). Move the old mod folder before installing this one." }
+    if ([IO.Directory]::Exists($addonDir)) {
+        foreach ($addon in (Get-ChildItem -LiteralPath $addonDir -File -Filter '*.pbo')) {
+            if ("addons/$($addon.Name)" -notin $known) { throw "Existing viewer also loads $($addon.Name). Move the old mod folder before installing this one." }
+        }
     }
 }
 $stage = Join-Path $server ('.drewski-viewer-'+[guid]::NewGuid().ToString('N'))
@@ -70,12 +104,12 @@ $keyTmp = Join-Path $keyDir ('.drewski-key-'+[guid]::NewGuid().ToString('N'))
 try {
     if ($replaceDescription) {
         $updated="$stage.cpp"
-        $backup="$stage.previous"
+        $previous="$stage.previous"
         try {
             [IO.File]::Copy((Join-Path $source 'mod.cpp'),$updated,$false)
             Require-Hash $description $previousDescription
-            [IO.File]::Replace($updated,$description,$backup)
-        } finally { foreach ($temp in @($updated,$backup)) {if ([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}} }
+            [IO.File]::Replace($updated,$description,$previous)
+        } finally { foreach ($temp in @($updated,$previous)) {if ([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}} }
     }
     if (![IO.Directory]::Exists($mod)) {
         [void][IO.Directory]::CreateDirectory($stage)
@@ -87,6 +121,22 @@ try {
         }
         [IO.Directory]::Move($stage,$mod)
         Write-Output "Installed viewer mod in $mod"
+    } elseif ($missing.Count -gt 0) {
+        [void][IO.Directory]::CreateDirectory($stage)
+        foreach ($row in $manifest) {
+            if ($row.path -notin $missing) { continue }
+            $dest = Join-Path $stage $row.path
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            [IO.File]::Copy((Join-Path $source $row.path),$dest,$false)
+            Require-Hash $dest $row.sha256
+        }
+        foreach ($row in $manifest) {
+            if ($row.path -notin $missing) { continue }
+            $dest = Join-Path $mod $row.path
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            [IO.File]::Move((Join-Path $stage $row.path),$dest)
+        }
+        Write-Output "Updated viewer mod in $mod"
     }
     if ($key -and ![IO.File]::Exists($key)) {
         [void][IO.Directory]::CreateDirectory($keyDir)
