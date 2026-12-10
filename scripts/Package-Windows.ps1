@@ -78,7 +78,7 @@ try {
         $base=Join-Path $root $folder
         foreach($file in (Get-ChildItem -LiteralPath $base -Recurse -File)){
             $relative=$file.FullName.Substring($root.Length+1).Replace('\','/')
-            if($relative -match '/tests/|/AUDIT\.md$|/.*validation.*\.json$|^producer/cli/bin/'){continue}
+            if($relative -match '/tests/|/AUDIT\.md$|/.*validation.*\.json$|^producer/cli/'){continue}
             $allowed=$file.Extension -in '.sqf','.sqm','.hpp','.ext','.cs','.cpp','.ps1','.cjs','.txt','.md','.json'
             $allowed=$allowed -or ($relative -in 'producer/portable/lib/deflate.dll','producer/portable/lib/deflate-helper.exe','producer/rpt/BellumArchive.exe')
             if(!$allowed){throw "Unreviewed package member $relative"}
