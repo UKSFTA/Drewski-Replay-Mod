@@ -1,0 +1,56 @@
+# Sidecar example. Copy this file beside the unit's compose file and adjust the
+# paths. The Arma container writes the recorder log to a shared volume, and the
+# sidecar converts it into exports/ for SFTP download.
+
+services:
+  arma:
+    # The unit's own Arma 3 server image.
+    image: ghcr.io/your-unit/arma3-server:latest
+    stop_signal: SIGTERM
+    stop_grace_period: 30s
+    volumes:
+      - ./logs:/logs
+      - ./missions:/missions:ro
+      - ./server.cfg:/arma/server.cfg:ro
+    # Two runtime facts shape this command:
+    #   - this build writes diag_log to the error stream, so both streams must
+    #     merge into /logs/server.rpt;
+    #   - exec keeps the server process id, so SIGTERM reaches Arma. A pipe
+    #     through tee would leave the shell as the container process.
+    # -mpmissions takes a path relative to the server directory, so the mission
+    # is copied beside the server binary instead of an absolute path.
+    command:
+      - /bin/sh
+      - -c
+      - >
+        rm -rf drewski-mission &&
+        mkdir -p drewski-mission/missions &&
+        cp -r /missions/RecorderSmoke.VR drewski-mission/missions/ &&
+        exec ./arma3server_x64 -server -config=/arma/server.cfg
+        -profiles=/logs/profiles -mpmissions=drewski-mission/missions -autoInit
+        > /logs/server.rpt 2>&1
+
+  sidecar:
+    build:
+      context: ..
+      dockerfile: producer/sidecar/Dockerfile
+    init: true
+    restart: unless-stopped
+    depends_on:
+      - arma
+    volumes:
+      - ./logs:/logs:ro
+      - ./exports:/exports
+      - ./state:/state
+      # A client installation, or just its animation archive. The dedicated
+      # server package file is a different variant and cannot feed the bake.
+      - "/path/to/Arma 3/Addons/anims_f_data.pbo:/game/Addons/anims_f_data.pbo:ro"
+    command:
+      - --log
+      - /logs/server.rpt
+      - --exports
+      - /exports
+      - --game
+      - /game
+      - --state
+      - /state/state.json

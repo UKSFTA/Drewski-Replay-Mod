@@ -1,0 +1,19 @@
+# Build context is the repository root. Keep the image small and keep the
+# client animation file, recordings and build output out of it.
+.git
+.github
+app
+viewer
+docs
+validation
+node_modules
+**/obj
+**/bin/Debug
+**/bin/Release
+producer/cli/bin/win-x64
+producer/cli/bin/linux-x64/*.pdb
+*.pbo
+*.rpt
+*.rpt.gz
+*.aar.gz
+*.brl
