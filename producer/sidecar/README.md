@@ -5,8 +5,6 @@ Arma server, converts with the `drewski-replay` tool, and writes finished replay
 to a mounted `exports/` folder that SFTP can reach. No Docker socket is used and
 nothing is written into the game installation.
 
-Design record: `docs/adr/0001-server-side-export.md`.
-
 ## What it needs
 
 | Mount | Purpose |
