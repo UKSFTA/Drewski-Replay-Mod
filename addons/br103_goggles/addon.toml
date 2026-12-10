@@ -1,6 +1,3 @@
 # The released addon keeps its historical PBO prefix `br103_goggles`, which
 # does not follow the project prefix, so the mismatch is expected.
 ignore_pboprefix = true
-
-[rapify]
-enabled = false

@@ -15,3 +15,9 @@ optional_mod_folders = false
 # generated text must stay byte-identical to the released addon.
 [lints.config]
 external_parent_case = false
+
+# L-L01 false positive: the dr_portable stringtable is machine generated with
+# 49,408 keys on one line; HEMTT's canonical pretty form would add about 6 MB
+# to every download for a formatting change nobody maintains by hand.
+[lints.stringtables]
+sorted = false
