@@ -87,7 +87,14 @@ finished replay PBOs to an `exports` folder that SFTP can reach.
    ```
 
    `producer/sidecar/docker-compose.example.yml` shows both services. The
-   container never uses the Docker socket.
+   container never uses the Docker socket. The image is pinned, because the PBO
+   hash depends on the container's compression library.
+
+   Run the sidecar as the SFTP account, or SFTP cannot replace the files it
+   writes. Use `--user "$(id -u):$(id -g)"`, or the `user:` value in compose,
+   and make the host `exports` and `state` folders writable by that account:
+   `install -d -o "$UID" -g "$GID" -m 0750 exports state`. The image has no
+   built-in user id.
 3. **Download the replay.** Point SFTP at the host folder behind `exports`. Each
    round adds one PBO and one `.pbo.json` receipt. The sidecar never overwrites
    an existing file, and its state file stops a restart from publishing the same

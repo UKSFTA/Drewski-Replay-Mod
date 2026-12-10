@@ -2,7 +2,11 @@
 # The Arma client animation file is mounted at run time, never copied in: it is
 # a client asset, it is large, and the dedicated server variant cannot feed the
 # bake.
-FROM node:22-bookworm-slim
+# Pinned: the replay pages are deflate-compressed with the zlib that Node links,
+# so the PBO hash is comparable only inside one image. This tag is the canonical
+# conversion environment; it is the one the sidecar tests and the round trip ran
+# on (Node 22.23.5, zlib 1.4-02826db).
+FROM node:22.23.5-bookworm-slim
 
 # The tool keeps the default globalisation mode, so it needs ICU at run time.
 # Without it the first date or culture access aborts the process.

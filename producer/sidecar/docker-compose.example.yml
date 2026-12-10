@@ -35,6 +35,9 @@ services:
       context: ..
       dockerfile: producer/sidecar/Dockerfile
     init: true
+    # Run as the SFTP account so it owns what it writes into exports/ and
+    # state/. Set both numbers from `id -u` and `id -g` on the host.
+    user: "${SIDECAR_UID:-1000}:${SIDECAR_GID:-1000}"
     restart: unless-stopped
     depends_on:
       - arma

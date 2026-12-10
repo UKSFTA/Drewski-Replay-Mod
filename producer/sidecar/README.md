@@ -102,17 +102,43 @@ extension and the duplicate publish guard.
 
 ## Reproducibility
 
-One host produces the same PBO from the same log and the same client animation
-file. Across hosts the SHA-256 can differ while every receipt field stays
-identical. The replay pages are deflate-compressed, and the compressed bytes
-depend on the zlib build that Node links: the official Node image links zlib 1.4
-and a Debian Node links zlib-ng 1.3.1. Both inflate to the same content, so the
-replay is the same. Publish a given log from one environment, and compare hashes
-only inside one environment. The state file keeps the byte offset, so moving the
-sidecar to another host does not reconvert old logs.
+The PBO hash depends on the container's zlib. The replay pages are
+deflate-compressed, and two zlib builds emit different bytes for the same
+content: a Debian Node links zlib-ng and the image links upstream zlib. Both
+inflate to the same replay, so the hash differs while the receipt fields do not.
+The image is pinned to `node:22.23.5-bookworm-slim`, which is the canonical
+conversion environment. Compare hashes only inside that image, and publish a
+given log from one environment. The state file keeps the byte offset, so moving
+the sidecar to another host does not reconvert old logs.
 
 A container without ICU aborts the tool on its first date access. The image
 installs `libicu72` for that reason; keep it if the base image changes.
+
+## Permissions
+
+The container runs as root by default, so the files it writes into `exports/` and
+`state/` belong to root. SFTP logs in as an ordinary account, which then cannot
+replace or remove them. Run the sidecar as the SFTP account instead:
+
+```
+docker run --rm --user "$(id -u):$(id -g)" ...
+```
+
+In compose, set the numbers from the SFTP account (`id -u` and `id -g`):
+
+```yaml
+    user: "${SIDECAR_UID:-1000}:${SIDECAR_GID:-1000}"
+```
+
+The host folders behind `/exports` and `/state` must be writable by that user
+and group:
+
+```
+install -d -o "$SIDECAR_UID" -g "$SIDECAR_GID" -m 0750 ./exports ./state
+```
+
+The image has no built-in user id. Ownership comes from the flags above, not
+from the image.
 
 ## Limitations
 
