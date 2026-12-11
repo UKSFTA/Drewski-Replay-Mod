@@ -64,6 +64,26 @@ BRP_fnc_holdPowertrains={
         };
     } forEach BR102_vehicles;
 };
+// A recorded crew class can be absent. Take an unarmed man of the vehicle's own
+// faction instead of a fixed pilot, and cache the pick per faction.
+BRP_fnc_crewFallback={
+    params ["_faction"];
+    if (isNil "BRP_crewCache") then {BRP_crewCache=createHashMap;};
+    private _cached=BRP_crewCache getOrDefault [_faction,false];
+    if (_cached isEqualType "") exitWith {_cached};
+    private _base=configFile >> "CfgVehicles";
+    private _best=""; private _bestScore=-1;
+    for "_i" from 0 to (count _base)-1 do {
+        private _cfg=_base select _i;
+        if (getNumber (_cfg >> "scope")==2 && {getText (_cfg >> "simulation")=="soldier"} && {getText (_cfg >> "faction")==_faction}) then {
+            private _score=(if (getNumber (_cfg >> "isUAV")==0) then {2} else {0}) + (if ((getArray (_cfg >> "weapons")) isEqualTo []) then {1} else {0});
+            if (_score>_bestScore) then {_best=configName _cfg; _bestScore=_score;};
+        };
+        if (_bestScore>=3) exitWith {};
+    };
+    BRP_crewCache set [_faction,_best];
+    _best
+};
 BRP_fnc_powertrain={
     params ["_o","_velocity"];
     private _native=(_o isKindOf "Air" || {_o isKindOf "LandVehicle"} || {_o isKindOf "Ship"}) && {!(_o getVariable ["BRP_dead",false])};
@@ -96,12 +116,24 @@ BRP_fnc_powertrain={
     // recorded driver: seat() removes this invisible local agent before boarding.
     if (_engine && {isNull _driver} && {getNumber (configFile >> "CfgVehicles" >> typeOf _o >> "hasDriver")>0}) then {
         private _class=getText (configFile >> "CfgVehicles" >> typeOf _o >> "crew");
-        if (!isClass (configFile >> "CfgVehicles" >> _class)) then {_class="B_Pilot_F";};
-        _driver=createAgent [_class,getPosATL _o,[],0,"CAN_COLLIDE"];
-        _driver hideObject true; _driver allowDamage false; _driver disableAI "ALL"; _driver enableAI "ANIM";
-        removeAllWeapons _driver; _driver setCaptive true;
-        _driver moveInDriver _o;
-        if (driver _o!=_driver) then {deleteVehicle _driver; _driver=objNull;} else {_o setVariable ["BRP_powerHelper",_driver];};
+        if (!isClass (configFile >> "CfgVehicles" >> _class)) then {
+            _class=[getText (configFile >> "CfgVehicles" >> typeOf _o >> "faction")] call BRP_fnc_crewFallback;
+        };
+        if (_class=="") then {
+            // An honest gap beats a pilot who looks wrong for the vehicle.
+            private _faction=getText (configFile >> "CfgVehicles" >> typeOf _o >> "faction");
+            if (isNil "BRP_crewWarned") then {BRP_crewWarned=createHashMap;};
+            if !(BRP_crewWarned getOrDefault [_faction,false]) then {
+                BRP_crewWarned set [_faction,true];
+                diag_log format ["DREWSKI_CREW|faction=%1|none",_faction];
+            };
+        } else {
+            _driver=createAgent [_class,getPosATL _o,[],0,"CAN_COLLIDE"];
+            _driver hideObject true; _driver allowDamage false; _driver disableAI "ALL"; _driver enableAI "ANIM";
+            removeAllWeapons _driver; _driver setCaptive true;
+            _driver moveInDriver _o;
+            if (driver _o!=_driver) then {deleteVehicle _driver; _driver=objNull;} else {_o setVariable ["BRP_powerHelper",_driver];};
+        };
     };
     _o setVariable ["BRP_powerDriver",_driver];
     _o setVariable ["BRP_powerStamp",[_engine,_driver]];
