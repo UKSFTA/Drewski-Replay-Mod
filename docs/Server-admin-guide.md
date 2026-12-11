@@ -1,30 +1,30 @@
 # Record a clan operation and share the replay
 
-**Server admins:** Use the Windows toolkit to prepare the mission before the operation and convert the server log afterward. The mission you upload to the server contains the recorder.
+**Server admins:** Use the Windows toolkit to prepare the mission before the operation. Use it again to convert the server log afterwards. The mission you upload to the server contains the recorder.
 
 **Clan members:** If someone sent you a finished replay, skip to [Watch a replay on your own PC](#watch-a-replay-on-your-own-pc). You can watch with Arma 3, the shared viewer mod and the mods from the match. Only the admin needs the Windows toolkit.
 
 ## Before the operation
 
-**Set up the clan mod preset once.** A *mod preset* is the list of mods Arma 3 Launcher enables together. Subscribe to [Drewski Replay Mod on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884), enable it alongside the usual operation mods, and save the mod preset. Use the preset export option to share its HTML file with the clan. Members can then select the same mod preset for the match and the replay. The viewer supplies playback animations, even when the original mission used only vanilla Arma 3.
+**Set up the clan mod preset once.** A *mod preset* is the list of mods Arma 3 Launcher enables together. Subscribe to [Drewski Replay Mod on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884). Enable it alongside the usual operation mods. Save the mod preset. Use the preset export option to share its HTML file with the clan. Members can then select the same mod preset for the match and the replay. The viewer mod supplies playback animations, even when the original mission used only vanilla Arma 3.
 
 1. **Get the toolkit.** [Download the Windows toolkit ZIP](https://github.com/businessdrewski-hash/Drewski-Replay-Mod/releases/latest/download/Drewski-Replay-Tools-Windows-x64.zip). In File Explorer, right-click the downloaded ZIP, choose **Extract All**, then open **Drewski Replay Tools.exe** in the extracted folder. The converter needs access to an installed Arma 3 game folder for its animation files.
 2. **Find the editable mission.** Open it in Arma 3’s Eden Editor and choose **Scenario → Open Scenario Folder**. The file you need is `mission.sqm`. Eden missions usually live under `Documents\Arma 3\missions` or `Documents\Arma 3 - Other Profiles\<profile>\missions`. If you only have a packed mission (`.pbo`), ask the mission maker for the editable folder.
-3. **Build the mission your clan will play.** In the toolkit, open **Mission recorder**, select `mission.sqm`, and click **Check mission**. Under **Server deployment**, choose a folder for **Mission PBO destination**, then click **Install and export PBO**. Click **Open folder** to find the file to upload. A PBO is Arma’s packed mission file. The toolkit backs up edited files beside the original mission folder.
-4. **Run that PBO on the server.** Upload it to **MPMissions** in the server’s Arma installation. If you rent a server, use your host’s file manager. If the server checks mod signatures, copy the public `.bikey` file from `@DrewskiReplayMod\keys` into the server’s `keys` folder before players join. Select the uploaded mission and launch it with your usual server mods. Leave logging enabled (remove `-noLogs` from the server launch options if present). Recording starts automatically. By default, players briefly see **Recording enabled** near the top left. Try a short round before your first event, end it normally, and follow the steps below.
+3. **Build the mission your clan will play.** In the toolkit, open **Mission recorder**, select `mission.sqm`, and click **Check mission**. Under **Server deployment**, choose a folder for **Mission PBO destination**, then click **Install and export PBO**. Click **Open folder** to find the file to upload. A PBO is Arma’s packed mission. The toolkit backs up edited files beside the original mission folder.
+4. **Run that mission on the server.** Upload it to **MPMissions** in the server’s Arma installation. If you rent a server, use your host’s file manager. If the server checks mod signatures, copy the public `.bikey` file from `@DrewskiReplayMod\keys` into the server’s `keys` folder. Do this before players join. Select the uploaded mission and launch it with your usual server mods. Leave logging enabled (remove `-noLogs` from the server launch options if present). The recorder starts automatically. By default, players briefly see **Recording enabled** near the top left. Try a short round before your first event. End it normally and follow the steps below.
 
 ## After the operation
 
 1. **Get the host’s log.** An RPT is Arma’s log file. Choose the log from the server run that hosted the match. Its filename can be dated earlier than the mission if the server was already running. Keep the whole file, even if the mission ran twice.
    - **Dedicated server:** Look for the matching `arma3server*.rpt`. Check the host’s logs panel or the folder named by the server’s `-profiles` launch option. On a Windows server with the default location, check `%LOCALAPPDATA%\Arma 3` under the account that runs the server.
    - **Linux dedicated server:** This server build writes the recorder rows to the error stream. Capture both streams with a redirect. See [Linux server](#linux-server).
-   - **Hosted from the in-game multiplayer menu:** On the PC that hosted, paste `%LOCALAPPDATA%\Arma 3` into File Explorer’s address bar and find the `Arma3*.rpt` for that session.
-2. **Convert the log.** If the converter runs on the host, open the RPT there. Otherwise, copy the whole RPT to the computer running the converter. In **Drewski Replay Tools.exe → Replay converter**, select that file, choose **Custom folder**, and pick an empty output folder. Click **Convert and export**. By default you get one **replay PBO per recorded round**. Check the report for incomplete rounds and keep the RPT until you’ve checked the replays.
+   - **Hosted from the in-game multiplayer menu:** On the PC that hosted, paste `%LOCALAPPDATA%\Arma 3` into File Explorer’s address bar. Find the `Arma3*.rpt` for that session.
+2. **Convert the log.** If the converter runs on the host, open the RPT there. Otherwise, copy the whole RPT to the computer running the converter. In **Drewski Replay Tools.exe → Replay converter**, select that file, choose **Custom folder**, and pick an empty output folder. Click **Convert and export**. By default you get one **replay PBO per recorded round**. Check the report for incomplete rounds. Keep the RPT until you have checked the replays.
 3. Click **Open export folder**. **Send the file ending in `.pbo`** to your clan and keep its full filename. The adjacent `.pbo.json` file is the conversion report. Tell members which operation mod preset to select, and include the preset for anyone who missed the match.
 
 ## Linux server
 
-The recorder and the converter run on Linux. The converter is a .NET tool named
+The recorder and the converter run on Linux. The converter is a .NET program named
 `drewski-replay`. The desktop app is Windows only, so a Linux admin works from
 the source tree. Run every command below as the account that owns the server
 files.
@@ -36,7 +36,7 @@ files.
 | Git | Gets the source tree. |
 | .NET SDK 10 | Publishes the converter once. |
 | PowerShell 7 | Runs the round-trip test script. |
-| Node.js 22 or later | `convert`, `record`, `prepare` and `install-replay` call it for the packer. |
+| Node.js 22 or later | `convert`, `record`, `prepare` and `replay` call it for the packer. |
 | Arma 3 client installation | The converter reads `Addons/anims_f_data.pbo`. A dedicated-server installation holds a different variant that it cannot read. |
 
 Check each one:
@@ -69,35 +69,40 @@ drewski-replay --version
 `record` copies the recorder into the mission, adds the startup line to
 `init.sqf`, backs up every file it changes and packs the mission. It needs no
 PowerShell and no source tree. The input can be an unpacked Eden mission folder
-or an already packed mission PBO.
+or an already packed mission.
 
 ```
 drewski-replay record /srv/arma/YourMission.Terrain
-drewski-replay record /srv/arma/YourMission.Terrain.pbo --out /srv/arma/dist
+drewski-replay record /srv/arma/YourMission.Terrain.pbo
 ```
 
 For a packed mission, `record` reads the members with the same PBO reader that
 validates a replay. It writes the recorder beside `mission.sqm` and repacks the
 result under the original name, so keep the terrain suffix. It does not read or
-rewrite `mission.sqm`: that member stays binarized. A PBO that already carries a
-different recorder payload is refused.
+rewrite `mission.sqm`: that member stays binarized. A mission that already
+carries a different recorder payload is refused.
 
-The PBO goes to `dist` beside the input. Add `--out <folder>` to pack into
-another folder, for example the server's `mpmissions`. After packing, `record`
-prints two destinations. The server folder line names the packed PBO to upload
-to `MPMissions`. The client scenarios line names the detected Arma 3 Missions
-folder. Add `--local` to copy the PBO into that folder, and `--missions <folder>`
-to choose the folder yourself. Keep logging enabled on the server: recording
-uses the server log.
+A mission folder input writes `YourMission.Terrain.pbo` beside that folder. If a
+file with that name is already there, the run writes into `recorded/` instead
+and prints both paths. A packed mission input writes
+`recorded/YourMission.Terrain.pbo` beside the input, so the original file stays
+as it was. Add `--out <folder>` to pack into
+another folder, for example the server's `MPMissions`. After packing,
+`record` prints two destinations. The `Server mission file:` line names the
+packed mission to upload to `MPMissions`. The `Client missions folder:` line
+names the detected Arma 3 Missions folder. Add `--local` to copy the packed
+mission into that folder, and `--missions <folder>` to choose the folder
+yourself. Keep logging enabled on the server. The recorder writes to the server
+log.
 
 ### 3. Start the server with the log captured
 
-Do not pass `-noLogs`. Logging is the recording channel: a test run with
+Do not pass `-noLogs`. Logging is the recorder's output channel. A test run with
 `-noLogs` produced no recorder row in the captured stream and none in
-`server_console.log`. Enable logging for recorded operations, and remove the
+`server_console.log`. Enable logging for recorded operations. Remove the
 captured file after the export. This server build writes the recorder rows to
-the error stream and the banner to standard output, so merge both streams into
-one file named `server.rpt`.
+the error stream. It writes the banner to standard output. Merge both streams
+into one file named `server.rpt`.
 
 ```
 cd "/srv/arma/Arma 3 Server"
@@ -105,7 +110,7 @@ cd "/srv/arma/Arma 3 Server"
     -autoInit > /srv/arma/logs/server.rpt 2>&1
 ```
 
-Keep the `.rpt` name. The converter also accepts a `.log` capture: it stages a
+Keep the `.rpt` name. The converter also accepts a `.log` capture. It stages a
 temporary `.rpt` copy and removes it. `-autoInit` loads the first mission in
 `server.cfg` only when the config sets `persistent = 1`. `-mpmissions` takes a
 path relative to the server folder.
@@ -117,22 +122,26 @@ drewski-replay convert /srv/arma/logs
 ```
 
 A folder input picks the newest log that holds both end markers of a finished
-round. The tool writes one replay PBO per round and a `.pbo.json` receipt beside
-it, in `./replays` unless you pass `--out`. The tool finds an Arma 3 client
-installation on its own. Set `ARMA3_PATH` or `--game <path>` to choose one, and
-add `--node <path>` when Node is not on `PATH`.
+round. The converter writes one replay PBO per round, and a `.pbo.json` receipt
+beside each one. Without `--out`, both go into `replays` beside the log. The
+command above writes into `/srv/arma/logs/replays` and prints that path. If the
+tool cannot create the folder, it uses `./replays` and says so. Add
+`--out <folder>` to write somewhere else. The
+converter finds an Arma 3 client installation on its own. Set `ARMA3_PATH` or
+`--game <path>` to choose one. Add `--node <path>` when Node is not on `PATH`.
 
 ### 5. Check the replay
 
 ```
-drewski-replay install-replay /srv/arma/replays/<name>.pbo
+drewski-replay replay /srv/arma/replays/<name>.pbo
 ```
 
-The tool validates the PBO, copies it into the Arma 3 missions folder and prints
-that folder. It finds the Proton prefix for the Linux client. Add
-`--missions <folder>` to install somewhere else. The receipt reports the
-session, the terrain and the duration. Put the PBO in `MPMissions` for server
-playback.
+`replay` validates the replay, copies it into the Arma 3 missions folder and
+prints that folder as `Replay folder:`. It finds the Proton prefix for the
+Linux client. Add `--missions <folder>` to choose another folder. The receipt
+reports the session, the terrain and the duration. Put the replay in
+`MPMissions` for server playback. `install-replay` is the old name and still
+works.
 
 ### 6. Test the whole pipeline
 
@@ -147,20 +156,20 @@ pwsh -NoProfile -File validation/Test-LinuxRoundTrip.ps1 \
 ```
 
 Exit code `0` means the pipeline works on this host. Add `-KeepArtifacts` to
-keep the log and the PBO for inspection. The script removes the temporary
+keep the log and the replay for inspection. The script removes the temporary
 mission folder on success and on failure. Add `-TimeoutSeconds 600` when the
 server is slow to start.
 
 ### 7. Play a replay on Linux
 
 Arma 3 under Proton keeps the game's Documents folder inside the prefix. It is
-the folder that `install-replay` prints:
+the folder that `replay` prints:
 
 ```
 .../steamapps/compatdata/107410/pfx/drive_c/users/steamuser/Documents/Arma 3/Missions
 ```
 
-Enable `@DrewskiReplayMod` in the launcher with the recording's mod preset, then
+Enable `@DrewskiReplayMod` in the launcher with the match's mod preset. Then
 open **Singleplayer → Scenarios**. Proton playback has not been tested.
 
 ### If the Linux pipeline fails
@@ -171,7 +180,7 @@ open **Singleplayer → Scenarios**. Proton playback has not been tested.
 | Exit code `4` | The conversion failed. Read the message above it and keep the log file. |
 | The converter finds no finished round | The log holds no `BAR1|[n,["end"` row or no `BELLUM_RECORDER_HEALTH|END` row. Capture both streams for the whole round. |
 | A missing model or class in game | A mod folder name differs in case from the `-mod=` value. Match the folder on disk exactly. |
-| No replay after a round | The server ran with `-noLogs`, or the mission had no recorder. Logging is the recording channel. |
+| No replay after a round | The server ran with `-noLogs`, or the mission had no recorder. The recorder needs logging enabled. |
 | `Couldn't find a valid ICU package` | The container image has no ICU. Install `libicu72` or use the sidecar image. |
 | The server starts but loads no mission | `-autoInit` needs `persistent = 1` in `server.cfg`. |
 
@@ -209,7 +218,7 @@ finished replay PBOs to an `exports` folder that SFTP can reach.
    ```
 
    `producer/sidecar/docker-compose.example.yml` shows both services. The
-   container never uses the Docker socket. The image is pinned, because the PBO
+   container never uses the Docker socket. The image is pinned, because the replay
    hash depends on the container's compression library.
 
    Run the sidecar as the SFTP account, or SFTP cannot replace the files it
@@ -218,7 +227,7 @@ finished replay PBOs to an `exports` folder that SFTP can reach.
    `install -d -o "$UID" -g "$GID" -m 0750 exports state`. The image has no
    built-in user id.
 3. **Download the replay.** Point SFTP at the host folder behind `exports`. Each
-   round adds one PBO and one `.pbo.json` receipt. The sidecar never overwrites
+   round adds one replay and one `.pbo.json` receipt. The sidecar never overwrites
    an existing file, and its state file stops a restart from publishing the same
    replay twice.
 
@@ -246,19 +255,19 @@ Arma 3 under Proton keeps the game's Documents folder inside the Proton prefix. 
 
 ## Watch a replay on your own PC
 
-1. In **Arma 3 Launcher → Mods**, select the clan’s **mod preset for that operation**. If the admin sent you a preset file, choose **Preset → Import**. If the mod preset is missing the viewer, [subscribe to Drewski Replay Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884) and enable it under **Mods**. Let Steam finish downloading before you launch.
+1. In **Arma 3 Launcher → Mods**, select the clan’s **mod preset for that operation**. If the admin sent you a preset file, choose **Preset → Import**. If the mod preset is missing the viewer mod, [subscribe to Drewski Replay Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884). Enable it under **Mods**. Let Steam finish downloading before you launch.
 2. In your **Steam Library**, right-click **Arma 3 → Manage → Browse local files**. Open **Missions** in that folder (create it if needed) and copy the replay PBO directly into it. For example, an Altis replay might end up at `Arma 3\Missions\Replay.Altis.pbo`.
 3. Launch Arma 3 and open **Singleplayer → Scenarios**. Select the replay and click **Play**. Press **Tab** for replay menus and controls.
 
-**Received a mission folder containing `mission.sqm`?** If you put that folder in your Arma profile’s `missions` folder under Documents, it may appear only in the Eden Editor. From the main menu, choose **Editor**, select the mission’s terrain, then use **Scenario → Open** to load it. Choose **Play → Play in Singleplayer** to watch.
+**Received a mission folder containing `mission.sqm`?** If you put that folder in your Arma profile’s `missions` folder under Documents, the game may show it only in the Eden Editor. From the main menu, choose **Editor**, select the mission’s terrain, then use **Scenario → Open** to load it. Choose **Play → Play in Singleplayer** to watch.
 
 ## If something goes wrong
 
 | Symptom | First thing to check |
 | --- | --- |
-| Converter finds no recording | Did the host run the newly exported mission, and did you select the host’s RPT from that session? |
+| Converter finds no log | Did the host run the newly exported mission? Did you select the host’s RPT from that session? |
 | Missing `DRPortableDirect` | Enable Drewski Replay Mod in the Launcher and restart Arma. |
 | Missing map, vehicles or equipment | Select the original match’s mod preset and let Steam finish downloading its mods. |
-| Replay missing from Scenarios | Check that the PBO is directly in the game’s **Missions** folder and still has its original filename. |
+| Replay missing from Scenarios | Check that the replay is directly in the game’s **Missions** folder. Keep its original filename. |
 
-For local addon installation and other export options, see the [toolkit guide](Using%20the%20toolkit.md).
+For local viewer mod installation and other export options, see the [toolkit guide](Using%20the%20toolkit.md).

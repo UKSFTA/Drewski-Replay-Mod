@@ -120,7 +120,7 @@ DRC_fnc_mountFrame={
     private _host=[DRC_mode,BRP_actors getOrDefault [DRC_subject,objNull]] call DRC_fnc_host;
     private _basis=[DRC_mode,_host] call DRC_fnc_basis;
     if (_basis isEqualTo []) exitWith {
-        if (!DRC_mountWaiting) then {BRP_navMessage="Mount unavailable here. Waiting for subject. M releases."};
+        if (!DRC_mountWaiting) then {BRP_navMessage="This mount does not work here. Waiting for the player. M releases the camera."};
         DRC_mountWaiting=true;
     };
     if (DRC_mountWaiting) then {BRP_navMessage="Mount restored."};
@@ -228,11 +228,11 @@ DRC_fnc_mode={
         };
         DRC_feet=[_start select 0,_start select 1,[_start,_z+0.6,(getTerrainHeightASL _start)-2] call DRC_fnc_floor];
         DRC_walkVelocity=[0,0,0]; DRC_step=0; DRC_contactPhase=0; DRC_mode="walk"; DRC_label="Shoulder camera";
-        BRP_navMessage="Shoulder camera. WASD walk, Q up / Z down, Shift run, 1–4 select wheel control."; true
+        BRP_navMessage="Shoulder camera. WASD walks. Q rises. Z sinks. Shift runs. Keys 1 to 4 choose the wheel control."; true
     };
     private _host=[_mode,_o] call DRC_fnc_host;
     if (([_mode,_host] call DRC_fnc_basis) isEqualTo []) exitWith {
-        BRP_navMessage=if (_mode=="vehicle") then {"Select a player riding a vehicle, or pick a vehicle."} else {"Select a player holding a supported weapon on foot."};
+        BRP_navMessage=if (_mode=="vehicle") then {"Select a player in a vehicle, or select a vehicle."} else {"Select a player on foot who holds a weapon the camera can follow."};
         if (BRP_hud && {!BRP_cursor}) then {hintSilent BRP_navMessage}; false
     };
     private _shots=if (_mode=="gun") then {DRC_gunShots} else {DRC_carShots};

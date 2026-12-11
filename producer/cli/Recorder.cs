@@ -18,7 +18,7 @@ namespace Bellum.Cli {
         static readonly int[] Targets=new int[]{2,1};
         static readonly Regex HookPattern=new Regex("(?im)\\b(?:execVM|preprocessFileLineNumbers)\\s+[\"']bellum[\\\\/]init\\.sqf[\"']");
         static readonly Regex Ignored=new Regex("(?ms)/\\*.*?\\*/|//[^\\r\\n]*|\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'");
-        const string PolicyLine="Using the existing game/mod remote execution policy. A server that supplies its own allowlist must allow the recorder functions.";
+        const string PolicyLine="The mission keeps its remote execution policy. A server with its own allowlist must allow the recorder functions.";
 
         public static int Run(string mission,string destination,string node,string missions,bool local) {
             string full=Path.GetFullPath(mission);
@@ -28,20 +28,22 @@ namespace Bellum.Cli {
             string executable=HostTools.Node(node);
             string script=HostTools.Scripts("mission-files.cjs");
             string root=Root(mission);
+            // The default target is fixed before the recorder is written, so a
+            // collision fails without changing the mission.
+            string target=destination==null || destination.Length==0
+                ? FolderTarget(root)
+                : Path.GetFullPath(destination);
             string payload=Extract();
             try {
                 Install(root,payload,null);
             } finally {
                 Delete(payload);
             }
-            string target=destination==null || destination.Length==0
-                ? Path.Combine(Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)),"dist")
-                : Path.GetFullPath(destination);
             if (HostTools.Run(executable,new string[]{script,"record",root,target})!=0)
-                throw new CliException(CliException.Failure,"The recorder is installed, but the mission was not packed. Fix the message above and run record again.");
+                throw new CliException(CliException.Failure,"The recorder is installed, but the mission did not pack. Correct the cause above and run record again.");
             string pbo=Path.Combine(target,Path.GetFileName(root)+".pbo");
             if (!File.Exists(pbo))
-                throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission until the packer succeeds.");
+                throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission yet.");
             return Publish(pbo,missions,local);
         }
 
@@ -52,8 +54,9 @@ namespace Bellum.Cli {
             string executable=HostTools.Node(node);
             string script=HostTools.Scripts("mission-files.cjs");
             string name=Path.GetFileNameWithoutExtension(file);
+            // A repack keeps the original name, so it cannot sit beside the input.
             string target=destination==null || destination.Length==0
-                ? Path.Combine(Path.GetDirectoryName(file),"dist")
+                ? Path.Combine(Path.GetDirectoryName(file),"recorded")
                 : Path.GetFullPath(destination);
             string area=Path.Combine(Path.GetTempPath(),"DrewskiReplay-Packed-"+Guid.NewGuid().ToString("N"));
             string root=Path.Combine(area,name);
@@ -63,16 +66,16 @@ namespace Bellum.Cli {
                 if (HostTools.Run(executable,new string[]{script,"expand",file,root})!=0)
                     throw new CliException(CliException.Failure,"This file is not a readable mission PBO. Nothing was changed.");
                 if (!Directory.Exists(root) || Existing(root,"mission.sqm")==null)
-                    throw new CliException(CliException.Failure,"This mission PBO has no mission.sqm member. Pack the mission from its Eden source and try again.");
+                    throw new CliException(CliException.Failure,"This mission PBO has no mission.sqm member. Pack the mission in Eden and run record again.");
                 payload=Extract();
                 RefuseDifferent(root,payload);
                 string backupBase=Path.Combine(Path.Combine(target,".drewski-replay-backups"),name);
                 Install(root,payload,backupBase);
                 if (HostTools.Run(executable,new string[]{script,"record",root,target})!=0)
-                    throw new CliException(CliException.Failure,"The recorder is installed, but the mission was not packed. Fix the message above and run record again.");
+                    throw new CliException(CliException.Failure,"The recorder is installed, but the mission did not pack. Correct the cause above and run record again.");
                 string pbo=Path.Combine(target,name+".pbo");
                 if (!File.Exists(pbo))
-                    throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission until the packer succeeds.");
+                    throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission yet.");
                 return Publish(pbo,missions,local);
             } finally {
                 if (payload!=null) Delete(payload);
@@ -130,7 +133,7 @@ namespace Bellum.Cli {
                 string installed=Digest(File.ReadAllBytes(target));
                 if (String.Equals(installed,Digest(File.ReadAllBytes(file)),StringComparison.Ordinal)) continue;
                 if (Prior(known,name,installed)) continue;
-                throw new CliException(CliException.Failure,"This mission PBO already carries a different bellum payload: bellum\\"+name+". Unpack the mission, reconcile the recorder files, and pack it again.");
+                throw new CliException(CliException.Failure,"This mission PBO carries a different bellum payload: bellum\\"+name+". Unpack it, reconcile the recorder files, and pack it again.");
             }
         }
 
@@ -138,17 +141,17 @@ namespace Bellum.Cli {
         // the client scenarios folder and prints that path.
         static int Publish(string pbo,string missions,bool local) {
             string full=Path.GetFullPath(pbo);
-            Console.Out.WriteLine("Server folder (mpmissions): "+full);
+            Console.Out.WriteLine("Server mission file: "+full);
             if (local) {
                 string client=Missions.Find(missions);
-                Console.Out.WriteLine("Client scenarios folder (Missions): "+client);
+                Console.Out.WriteLine("Client missions folder: "+client);
                 CopyLocal(full,client);
             } else {
                 string client=null;
                 try { client=Missions.Find(missions); } catch (CliException) { client=null; }
                 Console.Out.WriteLine(client!=null
-                    ? "Client scenarios folder (Missions): "+client
-                    : "Client scenarios folder (Missions): not detected on this machine. Use --local with --missions <folder>, or copy the PBO there yourself.");
+                    ? "Client missions folder: "+client
+                    : "Client missions folder: not found on this machine. Use --local with --missions <folder>, or copy the mission PBO yourself.");
             }
             return CliException.Success;
         }
@@ -158,11 +161,11 @@ namespace Bellum.Cli {
             try {
                 File.Copy(pbo,dest,true);
             } catch (Exception error) {
-                throw new CliException(CliException.Failure,"Cannot copy the mission to "+missions+". "+error.Message);
+                throw new CliException(CliException.Failure,"The mission did not copy to "+missions+". "+error.Message);
             }
             if (!String.Equals(Digest(File.ReadAllBytes(pbo)),Digest(File.ReadAllBytes(dest)),StringComparison.Ordinal))
-                throw new CliException(CliException.Failure,"The local copy differs from the packed mission: "+dest);
-            Console.Out.WriteLine("Copied to the client scenarios folder: "+dest);
+                throw new CliException(CliException.Failure,"The local copy differs from the packed mission: "+dest+". Copy the mission again.");
+            Console.Out.WriteLine("Copied to the client missions folder: "+dest);
         }
 
         static void DeleteArea(string area) {
@@ -177,14 +180,38 @@ namespace Bellum.Cli {
             string full=Path.GetFullPath(mission);
             if (File.Exists(full)) {
                 if (!String.Equals(Path.GetFileName(full),"mission.sqm",OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-                    throw new CliException(CliException.NotFound,"Choose the unpacked mission folder or its mission.sqm. Open a packed mission from its Eden source first.");
+                    throw new CliException(CliException.NotFound,"Choose the unpacked mission folder or its mission.sqm. A packed mission comes from its Eden source.");
                 full=Path.GetDirectoryName(full);
             } else if (!Directory.Exists(full)) {
-                throw new CliException(CliException.NotFound,"Choose the unpacked mission folder. Not found: "+full);
+                throw new CliException(CliException.NotFound,"Mission folder not found: "+full+". Choose the unpacked Eden mission folder.");
             }
             if (Existing(full,"mission.sqm")==null)
-                throw new CliException(CliException.NotFound,"This folder needs a mission.sqm file. Select the individual Eden mission folder.");
+                throw new CliException(CliException.NotFound,"This folder has no mission.sqm file. Choose the mission folder itself.");
             return Path.GetFullPath(full);
+        }
+
+        // The default output folder for an unpacked mission is the folder that
+        // holds it, so the packed mission appears beside its Eden source.
+        static string Parent(string folder) {
+            string full=Path.GetFullPath(folder.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+            string parent=Path.GetDirectoryName(full);
+            return parent==null || parent.Length==0 ? full : parent;
+        }
+
+        // A packed mission beside the Eden folder may be a download the user
+        // already has. That file is not ours to replace, so the run moves to
+        // recorded. Two occupied targets stop the run before anything changes.
+        static string FolderTarget(string root) {
+            string parent=Parent(root);
+            string name=Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar))+".pbo";
+            string wanted=Path.Combine(parent,name);
+            if (!File.Exists(wanted)) return parent;
+            string recorded=Path.Combine(parent,"recorded");
+            string spare=Path.Combine(recorded,name);
+            if (File.Exists(spare))
+                throw new CliException(CliException.Failure,"Both default targets exist: "+wanted+" and "+spare+". Add --out <folder> to choose a destination.");
+            Console.Out.WriteLine("Default target exists: "+wanted+". Writing to "+spare+" instead.");
+            return recorded;
         }
 
         // Writes the embedded payload into a temporary folder, which the caller
@@ -205,7 +232,7 @@ namespace Bellum.Cli {
                 Directory.CreateDirectory(Path.GetDirectoryName(target));
                 using (Stream input=assembly.GetManifestResourceStream(name))
                 using (FileStream output=File.Create(target)) {
-                    if (input==null) throw new CliException(CliException.Failure,"The tool cannot read its embedded recorder payload.");
+                    if (input==null) throw new CliException(CliException.Failure,"The tool cannot read its recorder payload. Build the tool again from the full source tree.");
                     input.CopyTo(output);
                 }
                 if (String.Equals(relative,PayloadFile,StringComparison.Ordinal)) hashes=true;
@@ -233,7 +260,7 @@ namespace Bellum.Cli {
             try {
                 guard=new FileStream(Path.Combine(backupBase,"install.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
             } catch (Exception error) {
-                throw new CliException(CliException.Failure,"Cannot lock this mission for installation. Another install may be running or the parent directory may be read-only. "+error.Message);
+                throw new CliException(CliException.Failure,"The mission did not lock for installation. Another install may be running. "+error.Message);
             }
             using (guard) {
                 List<Change> pending=Collect(root,payload);
@@ -259,7 +286,7 @@ namespace Bellum.Cli {
                     string installed=Digest(original);
                     string wanted=Digest(bytes);
                     if (!String.Equals(installed,wanted,StringComparison.Ordinal) && !Prior(known,name,installed))
-                        throw new CliException(CliException.Failure,"The mission has a customized "+relative+". Back up and reconcile that recorder file before installation.");
+                        throw new CliException(CliException.Failure,"The mission holds its own "+relative+". Back up that file, reconcile it, then run record again.");
                     if (String.Equals(installed,wanted,StringComparison.Ordinal)) continue;
                 }
                 pending.Add(new Change(relative,target,bytes,original));
@@ -283,12 +310,12 @@ namespace Bellum.Cli {
                 MissionText doc=ReadText(file);
                 List<Match> active=CodeMatches(doc.Text,HookPattern);
                 if (active.Count>1)
-                    throw new CliException(CliException.Failure,"Multiple recorder launch statements are active in "+name+". Keep one startup that runs on every machine.");
+                    throw new CliException(CliException.Failure,"The mission starts the recorder more than once in "+name+". Keep one startup line.");
                 if (active.Count==1) present=true;
                 if (name=="init.sqf") { primary=file; docs.Add(doc); files.Add(file); }
             }
             if (present) {
-                Console.Out.WriteLine("Existing recorder startup retained. It must execute on the server, clients and headless clients.");
+                Console.Out.WriteLine("The mission keeps its recorder startup line. That line must run on the server, the clients and the headless clients.");
                 return;
             }
             MissionText init=docs[0];
@@ -310,19 +337,19 @@ namespace Bellum.Cli {
             List<ClassRange> policies=FindClasses(mask,"CfgRemoteExec",0,mask.Length);
             if (policies.Count==0) {
                 if (Regex.IsMatch(mask,"\\bCfgRemoteExec\\b"))
-                    throw new CliException(CliException.Failure,"The mission constructs CfgRemoteExec through a macro or import. Merge bellum\\remoteExec.hpp into its active Functions policy, then run record again.");
+                    throw new CliException(CliException.Failure,"The mission builds CfgRemoteExec with a macro or an import. Merge bellum\\remoteExec.hpp into its Functions policy, then run record again.");
                 Console.Out.WriteLine(PolicyLine);
                 return;
             }
             if (policies.Count!=1)
-                throw new CliException(CliException.Failure,"Several mission CfgRemoteExec definitions were found. Merge the two recorder functions into the active policy before installation.");
+                throw new CliException(CliException.Failure,"The mission has more than one CfgRemoteExec class. Merge the two recorder functions into the active policy, then run record again.");
             ClassRange policy=policies[0];
             List<ClassRange> functions=FindClasses(mask,"Functions",policy.Open+1,policy.Close);
             if (functions.Count>1)
-                throw new CliException(CliException.Failure,"Multiple Functions policies found. Make the active remote execution policy explicit first.");
+                throw new CliException(CliException.Failure,"The mission has more than one Functions policy. Make the remote execution policy explicit, then run record again.");
             string policyText=mask.Substring(policy.Open+1,policy.Close-policy.Open-1);
             if (Regex.IsMatch(policyText,"(?im)^\\s*#\\s*(if|include|else|endif|define)"))
-                throw new CliException(CliException.Failure,"The remote execution policy contains conditional or unavailable includes. Use explicit local function definitions so the installer can verify both recorder routes.");
+                throw new CliException(CliException.Failure,"The remote execution policy uses conditional includes. Define both recorder functions in the mission, then run record again.");
             ClassRange scope=functions.Count>0 ? functions[0] : policy;
             if (functions.Count>0) {
                 string body=mask.Substring(scope.Open+1,scope.Close-scope.Open-1);
@@ -330,13 +357,13 @@ namespace Bellum.Cli {
                 if (mode.Success) {
                     string value=mode.Groups[1].Value.Trim();
                     if (value!="1" && value!="2")
-                        throw new CliException(CliException.Failure,"CfgRemoteExec blocks remote functions or sets mode through a macro. Set an explicit allowed mission policy before installing.");
+                        throw new CliException(CliException.Failure,"CfgRemoteExec blocks remote functions or sets the mode with a macro. Set an allowed policy in the mission, then run record again.");
                 }
             }
             var missing=new List<string>();
             for (int i=0;i<Rules.Length;i++) {
                 List<ClassRange> defs=FindClasses(mask,Rules[i],scope.Open+1,scope.Close);
-                if (defs.Count>1) throw new CliException(CliException.Failure,"Duplicate remote execution definition: "+Rules[i]);
+                if (defs.Count>1) throw new CliException(CliException.Failure,"The mission defines "+Rules[i]+" more than once. Remove one definition, then run record again.");
                 if (defs.Count==0) {
                     missing.Add("class "+Rules[i]+" { allowedTargets = "+Targets[i].ToString(CultureInfo.InvariantCulture)+"; jip = 0; };");
                     continue;
@@ -344,10 +371,10 @@ namespace Bellum.Cli {
                 string member=mask.Substring(defs[0].Open+1,defs[0].Close-defs[0].Open-1);
                 Match allowed=Regex.Match(member,"(?i)\\ballowedTargets\\s*=\\s*(\\d+)\\s*;");
                 if (!allowed.Success || allowed.Groups[1].Value!=Targets[i].ToString(CultureInfo.InvariantCulture))
-                    throw new CliException(CliException.Failure,"Existing "+Rules[i]+" policy needs allowedTargets = "+Targets[i].ToString(CultureInfo.InvariantCulture)+". It was left intact.");
+                    throw new CliException(CliException.Failure,"Set allowedTargets = "+Targets[i].ToString(CultureInfo.InvariantCulture)+" in "+Rules[i]+". The installer left that class unchanged.");
             }
             if (missing.Count==0) return;
-            throw new CliException(CliException.Failure,"The mission CfgRemoteExec policy needs "+String.Join(" and ",missing.ToArray())+" Merge bellum\\remoteExec.hpp into the active Functions policy, then run record again.");
+            throw new CliException(CliException.Failure,"The mission policy needs these classes: "+String.Join(" and ",missing.ToArray())+". Merge bellum\\remoteExec.hpp into the Functions policy, then run record again.");
         }
 
         static void Apply(string root,string parent,string backupBase,List<Change> pending) {
@@ -375,11 +402,11 @@ namespace Bellum.Cli {
                 foreach (Change change in pending) {
                     bool exists=File.Exists(change.File);
                     if (exists!=(change.Original!=null) || (exists && !String.Equals(Digest(File.ReadAllBytes(change.File)),Digest(change.Original),StringComparison.Ordinal)))
-                        throw new CliException(CliException.Failure,"Changed during installation: "+change.Relative+". Close other editors and retry.");
+                        throw new CliException(CliException.Failure,"The file changed during installation: "+change.Relative+". Close other editors and run record again.");
                     WriteAtomic(change.File,change.Bytes);
                     applied.Add(change);
                     if (!String.Equals(Digest(File.ReadAllBytes(change.File)),Digest(change.Bytes),StringComparison.Ordinal))
-                        throw new CliException(CliException.Failure,"Write verification failed: "+change.Relative);
+                        throw new CliException(CliException.Failure,"The write check failed: "+change.Relative+". Restore the backup and run record again.");
                 }
             } catch (CliException failure) {
                 var errors=new List<string>();
@@ -396,7 +423,7 @@ namespace Bellum.Cli {
                     throw new CliException(CliException.Failure,failure.Message+" Rollback needs attention. Backups: "+backup+". "+String.Join(" ",errors.ToArray()));
                 throw new CliException(CliException.Failure,failure.Message+" Original mission files restored. Backups: "+backup);
             }
-            Console.Out.WriteLine("Installed the recorder. "+applied.Count.ToString(CultureInfo.InvariantCulture)+" file(s) verified.");
+            Console.Out.WriteLine("Installed the recorder. Files verified: "+applied.Count.ToString(CultureInfo.InvariantCulture)+".");
             Console.Out.WriteLine("Backup: "+backup);
         }
 
@@ -460,7 +487,7 @@ namespace Bellum.Cli {
                 try {
                     text=encoding.GetString(original,bom.Length,original.Length-bom.Length);
                 } catch (DecoderFallbackException) {
-                    throw new CliException(CliException.Failure,"Unsupported text encoding in "+path+". Save the file as UTF-8 in your editor and retry.");
+                    throw new CliException(CliException.Failure,"The tool cannot read the text encoding in "+path+". Save the file as UTF-8, then run record again.");
                 }
             }
             string newLine=text.IndexOf((char)10)>=0 && text.IndexOf((char)13)<0 ? "\n" : Environment.NewLine;
@@ -506,7 +533,7 @@ namespace Bellum.Cli {
                     close++;
                 }
                 if (close>=last)
-                    throw new CliException(CliException.Failure,"Unbalanced class "+name+" in the mission configuration.");
+                    throw new CliException(CliException.Failure,"The mission configuration has an unbalanced "+name+" class. Restore the file from the backup.");
                 found.Add(new ClassRange(open,close));
             }
             return found;

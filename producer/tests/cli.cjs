@@ -186,9 +186,11 @@ function suite(tool, cliExtra, scratch, required) {
     }
     installReplay(tool, replayPbo || syntheticReplay(scratch), scratch);
     installReplayDetected(tool, replayPbo || syntheticReplay(scratch), scratch);
+    surface(tool, scratch);
     selection(tool, scratch);
     record(tool, scratch);
     recordPbo(tool, scratch);
+    defaults(tool, scratch);
     return finish();
 }
 
@@ -275,6 +277,39 @@ function installReplayDetected(tool, pbo, scratch) {
     console.log('PASS: install-replay detects the missions folder and reports a missing override.');
 }
 
+// The command surface: help verbs, the replay verb, the old name and the
+// destination rules. Every case reads stdout and stderr only, so it needs no
+// Arma 3 install.
+function surface(tool, scratch) {
+    for (const verb of ['help','--help']) {
+        const helped = run(tool,[verb]);
+        const text = (helped.stdout||'')+(helped.stderr||'');
+        check(helped.status===0, verb+' exited '+helped.status+', expected 0');
+        check(/Workflow:/.test(text) && /Advanced:/.test(text), verb+' printed no grouped usage: '+text.slice(0,200));
+        for (const name of ['record','convert','replay','decode','prepare','--version'])
+            check(text.includes(name), verb+' printed no '+name+' line');
+    }
+    console.log('PASS: help and --help print the grouped usage with exit 0.');
+    const pbo = syntheticReplay(scratch);
+    const legacy = run(tool,['install-replay',pbo,path.join(scratch,'replay-alias'),'--node',whichNode()]);
+    const legacyText = (legacy.stdout||'')+(legacy.stderr||'');
+    check(legacy.status===0, 'install-replay exited '+legacy.status+': '+legacyText.slice(-400));
+    check((legacy.stdout||'').split('\n')[0]==='install-replay is now replay.', 'install-replay printed no alias line: '+(legacy.stdout||'').slice(0,160));
+    check(fs.existsSync(path.join(scratch,'replay-alias',path.basename(pbo))), 'install-replay copied nothing');
+    const fresh = path.join(scratch,'replay-new','nested');
+    check(!fs.existsSync(fresh), 'the replay destination already exists');
+    const created = run(tool,['replay',pbo,fresh,'--node',whichNode()]);
+    check(created.status===0, 'replay exited '+created.status+': '+((created.stdout||'')+(created.stderr||'')).slice(-400));
+    check(fs.existsSync(path.join(fresh,path.basename(pbo))), 'replay did not create the destination folder');
+    check((created.stdout||'').includes(fresh), 'replay did not print the folder it used: '+(created.stdout||''));
+    const both = run(tool,['replay',pbo,fresh,'--missions',path.join(scratch,'missions','Arma 3','Missions')]);
+    const bothText = both.stderr||'';
+    check(both.status===2, 'two destinations exited '+both.status+', expected 2');
+    check(bothText.includes(fresh) && bothText.includes('--missions'), 'the two destinations are not both named: '+bothText);
+    check(/Quote a path that holds a space/.test(bothText), 'the quoting advice is missing: '+bothText);
+    console.log('PASS: replay creates the destination, prints it and names both destinations.');
+}
+
 // The finished form of the shared fixture: the recorder closes a round with a
 // BAR1 end row and the health row, and the RPT doubles the inner quotes.
 function finishedFixture() {
@@ -295,7 +330,7 @@ function selection(tool, scratch) {
     // finished one. Without a game install the tool stops at the locator.
     const chosen = run(tool,['convert',logs,'--out',path.join(scratch,'chosen'),'--session','1']);
     const chosenText = (chosen.stdout||'')+(chosen.stderr||'');
-    if (chosen.status===3 && /Choose your installed Arma 3 game folder/.test(chosenText)) {
+    if (chosen.status===3 && /Arma 3 game folder not found/.test(chosenText)) {
         console.log('SKIP: no Arma 3 install was found, so folder selection did not convert.');
     } else {
         check(chosen.status===0, 'convert from a folder exited '+chosen.status+': '+chosenText.slice(-400));
@@ -307,7 +342,7 @@ function selection(tool, scratch) {
     }
     const staged = run(tool,['convert',path.join(logs,'unfinished.log'),'--out',path.join(scratch,'staged'),'--session','2']);
     const stagedText = (staged.stdout||'')+(staged.stderr||'');
-    if (staged.status===3 && /Choose your installed Arma 3 game folder/.test(stagedText)) {
+    if (staged.status===3 && /Arma 3 game folder not found/.test(stagedText)) {
         console.log('SKIP: no Arma 3 install was found, so the .log staging path did not convert.');
     } else {
         check(staged.status===0, 'a .log input exited '+staged.status+': '+stagedText.slice(-400));
@@ -343,10 +378,10 @@ function record(tool, scratch) {
     const mission = path.join(area,'RecorderSmoke.VR');
     fs.mkdirSync(area,{recursive:true});
     fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
-    const result = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const result = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
     const text = (result.stdout||'')+(result.stderr||'');
     check(result.status===0, 'record exited '+result.status+': '+text.slice(-400));
-    const pbo = path.join(area,'dist','RecorderSmoke.VR.pbo');
+    const pbo = path.join(area,'out','RecorderSmoke.VR.pbo');
     check(fs.existsSync(pbo), 'record wrote no mission PBO');
     if (fs.existsSync(pbo)) {
         const members = openPbo(pbo).map(entry=>entry.name);
@@ -358,14 +393,14 @@ function record(tool, scratch) {
         'record did not add the startup hook: '+init.slice(0,80));
     const backups = path.join(area,'.drewski-replay-backups','RecorderSmoke.VR');
     check(fs.existsSync(backups) && fs.readdirSync(backups).length===1, 'record wrote no backup folder');
-    const again = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const again = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
     check(again.status===0, 'a second record exited '+again.status);
     check(/Recorder is already installed/.test(again.stdout||''),
         'a second record reinstalled the payload: '+(again.stdout||'').slice(-300));
     fs.appendFileSync(path.join(mission,'bellum','wire.sqf'),'// local edit\n');
-    const refused = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const refused = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
     check(refused.status===4, 'a customized recorder file exited '+refused.status+', expected 4');
-    check(/customized bellum\\wire\.sqf/.test(refused.stderr||''),
+    check(/its own bellum\\wire\.sqf/.test(refused.stderr||''),
         'the customized file is not named: '+refused.stderr);
     console.log('PASS: record installs the payload, packs the mission, is idempotent and refuses a customized file.');
 }
@@ -399,8 +434,8 @@ function recordPbo(tool, scratch) {
     check(fs.existsSync(path.join(out,'.drewski-replay-backups','Packed.Altis')),
         'record of a packed mission wrote no backup tree beside the output');
     const lines = (result.stdout||'').split('\n');
-    const server = lines.findIndex(line=>line.startsWith('Server folder (mpmissions): '));
-    const client = lines.findIndex(line=>line.startsWith('Client scenarios folder (Missions): '));
+    const server = lines.findIndex(line=>line.startsWith('Server mission file: '));
+    const client = lines.findIndex(line=>line.startsWith('Client missions folder: '));
     check(server>=0, 'the server destination was not printed: '+text.slice(0,200));
     check(client>server, 'the client destination was not printed after the server destination: '+text.slice(0,300));
 
@@ -427,6 +462,101 @@ function recordPbo(tool, scratch) {
     check(fs.existsSync(path.join(missions,'Packed.Altis.pbo')), 'record --local copied no mission');
     check((local.stdout||'').includes(missions), 'record --local did not print the client folder: '+(local.stdout||''));
     console.log('PASS: record reads a packed mission, refuses a missing or different payload, and copies with --local.');
+}
+
+// The four default output shapes. A run with no --out writes beside the input,
+// so the caller names one path and gets the output next to it.
+function defaults(tool, scratch) {
+    const area = path.join(scratch,'defaults');
+    const logs = path.join(area,'logs');
+    fs.mkdirSync(logs,{recursive:true});
+    fs.writeFileSync(path.join(logs,'finished.rpt'),finishedFixture());
+    const beside = path.join(logs,'replays');
+    const fileRun = run(tool,['convert',path.join(logs,'finished.rpt')]);
+    const fileText = (fileRun.stdout||'')+(fileRun.stderr||'');
+    check(fileRun.status===0 || /Arma 3 game folder not found/.test(fileText),
+        'convert of a log exited '+fileRun.status+': '+fileText.slice(-300));
+    check(fileText.includes('Output folder: '+beside), 'convert named no folder beside the log: '+fileText.slice(0,200));
+    check(fs.existsSync(beside), 'convert wrote no replays folder beside the log');
+    const folderRun = run(tool,['convert',logs]);
+    const folderText = (folderRun.stdout||'')+(folderRun.stderr||'');
+    check(folderText.includes('Output folder: '+beside), 'convert named no folder inside the input folder: '+folderText.slice(0,200));
+    const mission = path.join(area,'Defaults.VR');
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
+    const folderRecord = run(tool,['record',mission,'--node',whichNode()]);
+    check(folderRecord.status===0, 'record of a folder exited '+folderRecord.status+': '+((folderRecord.stdout||'')+(folderRecord.stderr||'')).slice(-300));
+    check(fs.existsSync(path.join(area,'Defaults.VR.pbo')), 'record wrote no mission beside the folder');
+    check(!fs.existsSync(path.join(area,'dist')), 'record created a dist folder');
+    const pboRecord = run(tool,['record',path.join(area,'Defaults.VR.pbo'),'--node',whichNode()]);
+    check(pboRecord.status===0, 'record of a packed mission exited '+pboRecord.status+': '+((pboRecord.stdout||'')+(pboRecord.stderr||'')).slice(-300));
+    const recorded = path.join(area,'recorded','Defaults.VR.pbo');
+    check(fs.existsSync(recorded), 'record wrote no packed mission into recorded');
+    check(fs.existsSync(path.join(area,'Defaults.VR.pbo')), 'record overwrote the input mission');
+    console.log('PASS: convert and record write beside the input when --out is absent.');
+    collision(tool, area);
+    fallback(tool, area);
+}
+
+// A packed mission already beside the Eden folder is a file the user may have
+// downloaded. The run moves to recorded, then refuses when both targets are
+// taken. A pre-existing identical output stays accepted.
+function collision(tool, area) {
+    const mission = path.join(area,'Collide.VR');
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
+    const beside = path.join(area,'Collide.VR.pbo');
+    const spare = path.join(area,'recorded','Collide.VR.pbo');
+    fs.writeFileSync(beside,'a downloaded mission\n');
+    const moved = run(tool,['record',mission,'--node',whichNode()]);
+    const movedText = (moved.stdout||'')+(moved.stderr||'');
+    check(moved.status===0, 'the collision fallback exited '+moved.status+': '+movedText.slice(-400));
+    check(movedText.includes('Default target exists: '+beside), 'the fallback named no existing file: '+movedText.slice(0,300));
+    check(movedText.includes('Writing to '+spare), 'the fallback named no new path: '+movedText.slice(0,300));
+    check(fs.readFileSync(beside,'utf8')==='a downloaded mission\n', 'the downloaded mission was overwritten');
+    check(fs.existsSync(spare), 'the fallback wrote no packed mission into recorded');
+    fs.writeFileSync(spare,'a different mission\n');
+    const refused = run(tool,['record',mission,'--node',whichNode()]);
+    const refusedText = (refused.stdout||'')+(refused.stderr||'');
+    check(refused.status===4, 'two occupied targets exited '+refused.status+', expected 4');
+    check(/Both default targets exist/.test(refusedText), 'two occupied targets printed '+refusedText.slice(0,300));
+    check(/--out/.test(refusedText), 'the refusal does not suggest --out: '+refusedText.slice(0,300));
+    check(fs.readFileSync(beside,'utf8')==='a downloaded mission\n', 'the downloaded mission was overwritten by the refusal');
+    check(fs.readFileSync(spare,'utf8')==='a different mission\n', 'the recorded mission was overwritten by the refusal');
+    const twin = path.join(area,'twin');
+    const twinMission = path.join(area,'Twin.VR');
+    fs.mkdirSync(twin,{recursive:true});
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),twinMission,{recursive:true});
+    const first = run(tool,['record',twinMission,'--out',twin,'--node',whichNode()]);
+    check(first.status===0, 'the first twin pack exited '+first.status);
+    const second = run(tool,['record',twinMission,'--out',twin,'--node',whichNode()]);
+    check(second.status===0, 'the identical twin pack exited '+second.status+': '+((second.stdout||'')+(second.stderr||'')).slice(-300));
+    check(/Identical file already installed/.test(second.stdout||''), 'an identical mission was not recognised: '+(second.stdout||'').slice(-300));
+    console.log('PASS: a taken default target moves to recorded, and two taken targets ask for --out.');
+}
+
+// An input folder the tool cannot write falls back to ./replays and says so in
+// one line. A privileged account writes anywhere, so that host skips the case.
+function fallback(tool, area) {
+    const logs = path.join(area,'readonly');
+    const cwd = path.join(area,'cwd');
+    fs.mkdirSync(logs,{recursive:true});
+    fs.mkdirSync(cwd,{recursive:true});
+    fs.writeFileSync(path.join(logs,'finished.rpt'),finishedFixture());
+    fs.chmodSync(logs,0o555);
+    let writable = true;
+    try { fs.writeFileSync(path.join(logs,'probe'),'x'); fs.unlinkSync(path.join(logs,'probe')); }
+    catch (error) { writable = false; }
+    if (writable) {
+        fs.chmodSync(logs,0o755);
+        console.log('SKIP: this account writes into a read-only folder, so the fallback did not run.');
+        return;
+    }
+    const result = spawnSync(tool,['convert',path.join(logs,'finished.rpt')],{encoding:'utf8',cwd});
+    fs.chmodSync(logs,0o755);
+    const text = (result.stdout||'')+(result.stderr||'');
+    check(text.includes('Cannot write to '+path.join(logs,'replays')), 'the fallback named no refused folder: '+text.slice(0,300));
+    check(text.includes('Output folder: '+path.join(cwd,'replays')), 'the fallback used no folder in the caller folder: '+text.slice(0,300));
+    check(fs.existsSync(path.join(cwd,'replays')), 'the fallback wrote no replays folder');
+    console.log('PASS: an unwritable input folder falls back to ./replays and says so.');
 }
 
 function whichNode() {
