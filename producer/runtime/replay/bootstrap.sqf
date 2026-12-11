@@ -128,6 +128,7 @@ call compile preprocessFileLineNumbers "replay\effects.sqf";
 call compile preprocessFileLineNumbers "replay\missiles.sqf";
 call compile preprocessFileLineNumbers "replay\launcher-smoke.sqf";
 call compile preprocessFileLineNumbers "replay\whizz.sqf";
+call compile preprocessFileLineNumbers "replay\dust.sqf";
 call compile preprocessFileLineNumbers "replay\highlights.sqf";
 call compile preprocessFileLineNumbers "replay\studio-layout.sqf";
 call compile preprocessFileLineNumbers "replay\navigation.sqf";
