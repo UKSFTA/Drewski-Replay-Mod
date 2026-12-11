@@ -3,54 +3,75 @@
 ## Record a mission
 
 1. Extract the Windows ZIP. Open **Drewski Replay Tools.exe** and select **Mission recorder**.
-2. Choose the editable mission's `mission.sqm`. In Eden, **Scenario → Open Scenario Folder** opens its location. If you only have a packed mission, the command line `record` can add the recorder to it directly. See [Command line](#command-line).
-3. Use **Check mission** to preview the installation. For an Eden test, choose **Install recorder**. For a dedicated server, choose a destination and **Install and export PBO**. Upload that mission to the server's multiplayer missions folder and select it when hosting.
-4. Run the mission with its usual mod preset and RPT logging enabled. Keep the host's RPT when the round ends.
+2. Choose the editable mission's `mission.sqm`. In Eden, **Scenario → Open Scenario Folder** shows its location. A packed mission needs the command line `record`. See [Command line](#command-line).
+3. Choose **Check mission** to preview the installation. For an Eden test, choose **Install recorder**. For a dedicated server, choose a destination and **Install and export PBO**. Upload that mission to the server's multiplayer missions folder and select it when you host.
+4. Run the mission with the usual mod preset and RPT logging enabled. Keep the host's RPT when the round ends.
 
-The recorder saves the files it changes in a sibling `.drewski-replay-backups` folder. A conflict in an existing recorder or remote-execution configuration appears in the job log. Keep the original mission and its backup when resolving a conflict.
+The recorder saves every file it changes in a sibling `.drewski-replay-backups` folder. A conflict in an existing recorder or remote-execution configuration appears in the job log. Keep the original mission and its backup while you resolve a conflict.
 
 ## Convert the recording
 
-In **Replay converter**, select the host's log. Windows clients and listen servers normally write RPTs to `%LOCALAPPDATA%\Arma 3`. For a dedicated server, look in the directory selected by its `-profiles` launch parameter, or in the local application data of the server account.
+In **Replay converter**, select the host's log. Windows clients and listen servers write RPTs to `%LOCALAPPDATA%\Arma 3`. For a dedicated server, look in the folder named by its `-profiles` launch parameter, or in the local application data of the server account.
 
-Choose **Singleplayer**, **Multiplayer**, or **Custom folder**, then **Convert and export**. The default exports all recorded rounds. Use **Round and legacy options** to choose one round. Conversion requires a local Arma 3 installation and temporary space. The Windows toolkit includes its conversion runtime.
+Choose **Singleplayer**, **Multiplayer**, or **Custom folder**, then **Convert and export**. The default exports every recorded round. Use **Round and legacy options** to choose one round. Conversion needs a local Arma 3 installation and temporary space. The Windows toolkit contains its conversion runtime.
 
 | Input | How to use it |
 | --- | --- |
 | `.rpt` or `.rpt.gz` | Select a log from a mission with the recorder installed. |
 | `.aar.gz` | Select a decoded log. Use all rounds to read the archive regardless of its original round number. |
-| `.brl` | Select a completed background log. This format requires the bundled legacy reader. |
+| `.brl` | Select a completed background log. This format needs the bundled legacy reader. |
 | Original 3.6.5 producer PBO | Supply its matching animation bank in the legacy options. |
-| Finished replay PBO | Open **Viewer setup** to replay it directly. |
+| Finished replay PBO | Open **Viewer setup** to play it directly. |
 
-Keep the source log. The conversion report identifies missing packets and incomplete rounds. If an output file already exists, use a new folder. The exporter checks the replay against its 300 MiB per-mission budget.
+Keep the source log. The conversion report names missing packets and incomplete rounds. If an output file exists, use a new folder. The exporter refuses to replace an existing replay or its receipt.
 
 ## Command line
 
-The .NET converter `drewski-replay` runs the same conversion as the app. It runs on Windows and Linux. `producer\Convert-Replay.ps1` is a wrapper that passes its parameters to the converter.
+The .NET converter `drewski-replay` runs the same conversion as the app. It runs on Windows and Linux. `producer\Convert-Replay.ps1` passes its parameters to the converter.
 
 | Task | Command | Equivalent |
 | --- | --- | --- |
 | Decode a log | `drewski-replay decode --input <log> --output <folder> [--session <n>] [--recover]` | None. The app converts in one step. |
-| Convert a log | `drewski-replay convert <log or folder> [--out <folder>] [--game <path>] [--session <n>] [--recover] [--bank <folder>]` | `producer\Convert-Replay.ps1 -InputPath <log> -OutputDirectory <folder>`, or **Replay converter** in the app |
-| Install the recorder and pack | `drewski-replay record <mission folder or mission.pbo> [--out <folder>] [--missions <folder>] [--local]` | **Install and export PBO** in **Mission recorder** |
-| Pack a mission | `drewski-replay prepare <mission folder> <destination>` | `node scripts\mission-files.cjs prepare <mission> <destination>` |
-| Replay | `drewski-replay replay <replay pbo> [destination] [--missions <folder>]` | **Install replay** in **Viewer setup**, or `node scripts\mission-files.cjs install <pbo> <destination>` |
+| Convert a log | `drewski-replay convert <log or folder> [--out <folder>] [--game <path>] [--node <path>] [--session <n>] [--recover] [--bank <folder>]` | `producer\Convert-Replay.ps1 -InputPath <log> -OutputDirectory <folder>`, or **Replay converter** in the app |
+| Add the recorder and pack | `drewski-replay record <mission folder or mission.pbo> [--out <folder>] [--missions <folder>] [--local] [--node <path>]` | **Install and export PBO** in **Mission recorder** |
+| Pack a mission | `drewski-replay prepare <mission folder> <destination> [--node <path>]` | `node scripts\mission-files.cjs prepare <mission> <destination>` |
+| Play a replay | `drewski-replay replay <replay pbo> [destination] [--missions <folder>] [--node <path>]` | **Install replay** in **Viewer setup**, or `node scripts\mission-files.cjs install <pbo> <destination>` |
 
-- The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder input picks the newest finished log, and when no log finished it accepts the newest log cut off by a server stop: one whose last heartbeat still has recorded data behind it. That replay is marked truncated and the message names the time it ends.
-- A `.log` input is staged as a temporary `.rpt` copy, and the converter names the staged file.
-- Without `--out`, `convert` writes into `replays` beside the log and prints the path. A folder that cannot be created falls back to `./replays`.
-- Without `--out`, `record` writes an unpacked mission beside its folder. If that name is taken, the run writes into `recorded` beside the folder and prints both paths. A packed mission goes into `recorded` beside the input, so the original file stays. `--out` overrides both.
-- `record` accepts an unpacked mission folder or a packed `.pbo`. For a packed mission it reads the members with the mission PBO reader. It keeps `mission.sqm` binarized and unchanged. It refuses a mission that already carries a different recorder payload. It packs `<name>.pbo` under the original name.
-- After packing, `record` prints `Server mission file:` and `Client missions folder:`. `--local` copies the packed mission into the detected Arma 3 Missions folder. `--missions <folder>` overrides that folder.
-- `replay` finds the Arma 3 missions folder, including the Proton prefix on Linux. `--missions` overrides the destination.
-- `install-replay` is the old name and still works.
-- `--game <path>` selects the Arma 3 installation for the animation files. `ARMA3_PATH` sets the same path once. Point it at a client installation: a dedicated-server package holds a different animation archive, and the converter cannot read it.
-- `--node <path>` selects the Node.js runtime. `convert`, `record`, `prepare` and `replay` need Node.js 22 or later.
-- `--session <n>` converts one round. Without it, every round is converted.
+Run `drewski-replay --help` to print the verbs and their options. Run `drewski-replay --version` to print the tool version.
+
+### What record does
+
+- The input is an unpacked mission folder, its `mission.sqm`, or a packed `.pbo`. The tool reads the file content, so a packed mission works under any name.
+- An unpacked mission packs to `<mission folder>.pbo` beside the mission folder. If that file exists, the run writes `recorded/<name>.pbo` beside the folder and prints both paths. If both files exist, the run stops and asks for `--out`.
+- A packed mission packs to `recorded/<name>.pbo` beside the input. The original file stays. The tool keeps `mission.sqm` binarized and unchanged. It refuses a mission that carries a different recorder payload.
+- `--out <folder>` overrides the destination.
+- The tool backs up each file it changes, and prints the `Backup:` path. It then prints `Server mission file:` and `Client missions folder:`. The first line names the packed mission to upload to `MPMissions`. The second line names the detected Arma 3 Missions folder. When the tool finds no such folder, the line says so.
+- `--local` copies the packed mission into the client missions folder and checks the copy. `--missions <folder>` chooses that folder yourself. Use both when the tool cannot detect the folder.
+
+### What convert does
+
+- The input is one log, one prepared `.pbo`, or one folder. An accepted name ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder scan reads `.rpt`, `.log` and `.txt` files.
+- A folder input takes the newest log that holds two rows: the end row `BAR1|[n,["end"` and the closing health row `BELLUM_RECORDER_HEALTH|END`.
+- When no log finished a round, the tool takes the newest log that a server stop cut off. Such a log holds a heartbeat row, and recorded data within the fifteen seconds before that row.
+- A `.pbo` input is a prepared single round, so convert it without `--session`.
+- The tool prints `Output folder:` before it starts, then one `Exporting round <n>` line for each round.
+- Without `--out`, the output folder is `replays` beside the log, or beside the folder you named. The tool prints the path. If it cannot create that folder, it uses `./replays` and says so.
+- Each round writes one replay PBO and one `.pbo.json` receipt beside it.
+- A cut-off log adds three fields to the receipt: `truncated: true`, `endedAtMs`, and `reason: "no-end-marker"`. A complete log adds none of them. A cut-off log also prints a `SOURCE_QUALITY_WARNING Round <n>` line, and the line names the time the log ends.
+- A `.log` input is staged as a temporary `.rpt` copy. The tool names the staged file.
+- `--session <n>` converts one round. Without it, the tool converts every round in the log.
 - `--recover` keeps damaged rows.
 - A `.brl` input needs `BellumArchive.exe` in `producer\rpt`. That reader runs on Windows only. On Linux, convert the server log instead.
+- `--game <path>` selects the Arma 3 installation for the animation files. `ARMA3_PATH` sets the same path once. Point it at a client installation. A dedicated-server package holds a different animation archive, and the converter cannot read it.
+- `--node <path>` selects the Node.js runtime. `convert`, `record`, `prepare` and `replay` need Node.js 22 or later.
 - Exit codes: `0` success, `2` usage, `3` a missing input, game or Node.js, `4` a failed conversion.
+
+### What replay does
+
+- `replay` checks the replay PBO and copies it into the Arma 3 missions folder. It prints `Replay folder:` and a reminder to enable the viewer mod.
+- The tool finds that folder on Windows and in the Proton prefix on Linux. `--missions <folder>` chooses another folder. Give a destination or `--missions`, not both, because the tool refuses two destinations.
+- The tool creates the destination folder when it is missing.
+- `install-replay` is the old name. It still works, and it prints `install-replay is now replay.`
 
 If the converter is missing, publish it:
 
@@ -60,11 +81,28 @@ pwsh -NoProfile -File scripts/publish-cli.ps1 -Runtime linux-x64
 
 Use `-Runtime win-x64` for Windows, or `-Runtime all` for both. The output is `producer/cli/bin/<rid>/`.
 
-## Watch or share
+## Viewer controls
 
-For Workshop installation, [subscribe to Drewski Replay Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884) and enable it in Arma 3 Launcher. You can include it in your regular mod preset. For local installation, open **Viewer setup → Open mod location**. In Arma 3 Launcher, use **Mods → Local mod** to enable `viewer\@DrewskiReplayMod`. Load the original terrain and content preset. Use **Install replay** for the finished replay and open **Singleplayer → Scenarios**. To share, send the replay and identify the required mod preset. Keep the replay filename and terrain suffix.
+The replay reads these keys. Press **Tab** when you need the mouse for the menus and the timeline.
 
-For dedicated replay hosting, put the replay in the server's multiplayer missions folder. **Copy mod and key** installs the viewer mod and its public signature key. Load the viewer mod in the normal mod list on both host and client. The exported mission provides one spectator slot.
+| Key | Action |
+| --- | --- |
+| **Q** or **Z** | Move the free camera up or down. |
+| **W**, **A**, **S**, **D** | Move the free camera forward, left, back or right. |
+| **Left Shift** | Move faster. |
+| **Space** | Pause or resume playback. |
+| **Tab** | Open or close the replay menus. |
+| **H** | Show or hide the HUD, for a clean view. |
+| **V** | Toggle night vision. |
+| **M** | Return to the free camera, and release a follow. |
+| **F** | Follow the player selected in **Players**. |
+| **Left** or **Right** arrow | Seek back or forward 15 seconds. |
+| **K** | Select the shoulder camera. |
+| **R** | Restore the recorded time of day. |
+| **F9** or **F10** | Toggle bullet highlights or grenade arcs. |
+| **1** to **4**, then the wheel | Set the wheel to speed, field of view, acceleration or smoothing. |
+
+**Space** stops the replay clock. Every recorded player and vehicle holds its pose. In single player, pause freezes the whole scene.
 
 ## Replay menus
 
@@ -75,10 +113,15 @@ For dedicated replay hosting, put the replay in the server's multiplayer mission
 | **Subject lights** | Select a palette, brightness and distance. Pin players or enable team colours and override individual assignments. |
 | **Controls** | See the keys for playback, seeking, free camera, mounts, shoulder camera and lighting. |
 
-Press **Tab** to open or close the menus, **H** to show or hide the HUD, and **M** to release a follow or camera mount.
+## Watch or share
+
+For Workshop installation, [subscribe to Drewski Replay Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884) and enable it in Arma 3 Launcher. You can include it in your regular mod preset. For local installation, open **Viewer setup → Open mod location**. In Arma 3 Launcher, use **Mods → Local mod** to enable `viewer\@DrewskiReplayMod`. Load the original terrain and content preset. Use **Install replay** for the finished replay and open **Singleplayer → Scenarios**. To share, send the replay and identify the required mod preset. Keep the replay filename and terrain suffix.
+
+For dedicated replay hosting, put the replay in the server's multiplayer missions folder. **Copy mod and key** installs the viewer mod and its public signature key. Load the viewer mod in the normal mod list on both host and client. The exported mission provides one spectator slot.
 
 ## Troubleshooting
 
 - **No log found.** Check that the host ran the edited mission and that you selected its RPT.
 - **Missing DRPortableDirect.** Enable the shared viewer mod and restart Arma. For any other missing mod, check the original terrain and gameplay preset.
-- **Existing installation differs.** Preserve the existing copy and follow the file-specific message in the job log. Choose a separate output folder when testing another build.
+- **A unit shows as a block.** The log holds a `DREWSKI_FALLBACK` line with the class name. Enable the mod that supplies the class. See [log lines](Server-admin-guide.md#log-lines).
+- **Existing installation differs.** Keep the existing copy and follow the file-specific message in the job log. Choose a separate output folder when you test another build.
