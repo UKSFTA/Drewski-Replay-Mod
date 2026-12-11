@@ -166,8 +166,8 @@ addMissionEventHandler ["EachFrame", {
     if (count BAR_createdPending > 0) then {
         private _keep = [];
         {
-            // The engine and ACE set shot parents just after creation, so the
-            // shooter is resolved here, not in the event handler.
+            // Shot parents are set just after creation, so the shooter is
+            // resolved here, not in the event handler.
             _x params ["_at", "_p", "_sample"];
             if (!isNull _p) then {
                 if (_p getVariable ["BAR_shotCaptured", false]) then {
@@ -240,9 +240,11 @@ BAR_fnc_hook = {
 addMissionEventHandler ["EntityCreated", { _this call BAR_fnc_hook; }];
 
 // ProjectileCreated reports every projectile the engine creates, including one
-// made by script with no weapon behind it. A projectile with no shooter, or a
-// shooter with no recorder identity, is counted and skipped. The handler sits on
-// every machine and acts only where the projectile is local: the creating one.
+// made by script with no weapon behind it. It arrived in Arma 3 2.10, so the
+// recorder needs 2.10 or later to capture a projectile that no weapon fired.
+// A projectile with no shooter, or a shooter with no recorder identity, is
+// counted and skipped. The handler sits on every machine and acts only where
+// the projectile is local: the creating one.
 if (BAR_recordShots && {isNil "BAR_projectileCreatedEH"}) then {
     BAR_projectileCreatedEH = true;
     addMissionEventHandler ["ProjectileCreated", {
@@ -256,30 +258,6 @@ if (BAR_recordShots && {isNil "BAR_projectileCreatedEH"}) then {
         BAR_createdPending pushBack [diag_tickTime, _projectile,
             [call BAR_fnc_ms, _projectile call BAR_fnc_pos, (velocity _projectile) apply {round (_x * 10)}]];
     }];
-};
-
-// ACE advanced throwing makes its throwable with createVehicle and launches it
-// with setVelocity, so "FiredMan"/"Fired" never run for it. ProjectileCreated
-// above reports that projectile on its own; these two callbacks remain for
-// engines before 2.10 and run only where CBA and the ACE throw function exist.
-// Pair ACE's preparation and release callbacks once on the owning machine.
-if (BAR_recordShots && {!isNil "CBA_fnc_addEventHandler"} && {!isNil "ace_advanced_throwing_fnc_throw"}) then {
-    ["ace_advanced_throwing_throwFiredXEH", {
-        if (count _this<7) exitWith {};
-        private _obj=_this select 6;
-        if (_obj isEqualType objNull && {!isNull _obj} && {(_this select 0) isEqualType objNull} && {local (_this select 0)}) then {
-            _obj setVariable ["BAR_throwArgs",+_this];
-        };
-    }] call CBA_fnc_addEventHandler;
-    ["ace_throwableThrown", {
-        params [["_unit",objNull,[objNull]],["_obj",objNull,[objNull]]];
-        if (isNull _obj || {isNull _unit} || {!local _unit}) exitWith {};
-        private _args=_obj getVariable ["BAR_throwArgs",[]];
-        if (count _args>=7 && {(_args select 0) isEqualTo _unit}) then {
-            _obj setVariable ["BAR_throwArgs",nil];
-            _args call BAR_fnc_fired;
-        };
-    }] call CBA_fnc_addEventHandler;
 };
 
 // Reconciliation catches entities created before this script and JIP.
