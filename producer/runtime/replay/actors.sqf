@@ -206,7 +206,7 @@ BRP_fnc_destroyActor = {
         [_o] call BRP_fnc_deleteWreckVisual;
         if (_o isKindOf "CAManBase") then {[_o] call BRP_fnc_releaseTurretPose;};
         deleteVehicle (_o getVariable ["BRP_aimTarget",objNull]);
-        if (_o isKindOf "CAManBase") then {moveOut _o;}; deleteVehicle _o;
+        if (_o isKindOf "CAManBase") then {moveOut _o;}; if (!isNull attachedTo _o) then {detach _o;}; deleteVehicle _o;
     };
     BRP_actors deleteAt _id; BRP_renderOrder=nil;
 };
@@ -454,6 +454,9 @@ BRP_fnc_seat = {
         [_o] call BRP_fnc_releaseTurretPose;
         [_o] call BRP_fnc_releasePowerDriver;
         if (!isNull objectParent _o) then {moveOut _o;};
+        if (!isNull attachedTo _o) then {detach _o;};
+        _o setVariable ["BRP_seat",""];
+        _o setVariable ["BRP_chute",false];
         if (_o getVariable ["BRP_driverAimDisabled",false]) then {_o enableAI "WEAPONAIM"; _o setVariable ["BRP_driverAimDisabled",false];};
     };
     // Use the recorded parent immediately. Delaying it applied seated coordinates
@@ -465,17 +468,29 @@ BRP_fnc_seat = {
         _o setVariable ["BRP_driverAimDisabled",_driver];
     };
     private _seatKey = str [_v select 10,_role,_v param [23,-1]];
-    if (objectParent _o == _parent && {_o getVariable ["BRP_seat",""] == _seatKey}) exitWith {};
+    if ((_o getVariable ["BRP_seat",""]) == _seatKey && {(objectParent _o == _parent) || {attachedTo _o == _parent}}) exitWith {};
     [_o] call BRP_fnc_releasePowerDriver;
     if (_driver) then {[_parent] call BRP_fnc_removePowerHelper;};
     [_o] call BRP_fnc_releaseTurretPose;
     moveOut _o;
+    if (!isNull attachedTo _o) then {detach _o;};
+    _o setVariable ["BRP_chute",false];
+    // A parachute is not a cargo vehicle, so moveInCargo is refused. Attach the man to the
+    // chute at his recorded offset instead, so he descends with it.
+    if (_parent isKindOf "ParachuteBase") then {
+        private _pose=_c select 2;
+        private _offset=if (count _pose>3) then {_parent worldToModel ([_pose select 3] call BRP_fnc_worldPosition)} else {[0,0,-1.2]};
+        if (vectorMagnitude _offset>20) then {_offset=[0,0,-1.2];};
+        _o attachTo [_parent,_offset];
+        _o setVariable ["BRP_chute",true];
+    } else {
     switch (toLower (_role param [0,"cargo"])) do {
         case "driver": {_o moveInDriver _parent;};
         case "commander": {_o moveInCommander _parent;};
         case "gunner": {_o moveInGunner _parent;};
         case "turret": {_o moveInTurret [_parent,_role param [1,[]]];};
         default {private _index=_v param [23,-1]; if (_index >= 0) then {_o moveInCargo [_parent,_index];} else {_o moveInCargo _parent;};};
+    };
     };
     private _actual=_parent unitTurret _o;
     if (count _actual>0 && {_actual select 0>=0}) then {[_parent,_actual,_v param [13,""]] call BR87_fnc_turretWeapon;};

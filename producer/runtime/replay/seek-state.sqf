@@ -8,7 +8,7 @@ BR102_fnc_reduceSeek={
     params ["_r"];
     private _id=_r select 2;
     private _tag=_r select 0;
-    if (_tag=="f") exitWith {};
+    if (_tag=="f" || {_tag=="sling"}) exitWith {};
     if (_tag=="s" && {_id==-1}) exitWith {[_r select 4] call BRP_fnc_environment;};
     if (_tag=="g") exitWith {BRP_context deleteAt _id;};
     private _c=BRP_context getOrDefault [_id,[_id,[],[],[-1,-1,-1,-1,-1],-1,false]];

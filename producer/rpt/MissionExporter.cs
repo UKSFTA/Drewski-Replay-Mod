@@ -291,6 +291,13 @@ public sealed partial class MissionExporter {
             case "rm":Motion(r,true);break;
             case "rs":RichState(r);break;
             case "gone":Emit(new object[]{"g",Time(r[1]),Id(r[2])});break;
+            case "sling":
+                // Relation only: helicopter, cargo and rope length. The replay rebuilds the rope.
+                if(r.Length!=5)throw new FormatException("Invalid sling");
+                Time(r[1]);Id(r[2]);Id(r[3]);
+                if(!(r[4] is int || r[4] is long || r[4] is double || r[4] is decimal || r[4] is float))throw new FormatException("Invalid sling length");
+                if(Math.Abs(Num(r[4]))>1000)throw new FormatException("Invalid sling length");
+                Emit(r);break;
             case "killed":
                 if(r.Length<4 || (r.Length>4 && !(r[4] is bool)))throw new FormatException("Invalid killed effects flag");
                 Emit(new object[]{"k",Time(r[1]),Id(r[2]),r.Length>4?r[4]:true});break;
@@ -303,7 +310,7 @@ public sealed partial class MissionExporter {
     // Only a tag that carries a replay time at index one can be placed against the
     // soft end; a position delta is bounded by the chunk that holds it.
     bool Past(string tag,object[] r){
-        return (tag=="m"||tag=="l"||tag=="a"||tag=="s"||tag=="e"||tag=="g"||tag=="k"||tag=="r") && Int(r[1])>cutoff;
+        return (tag=="m"||tag=="l"||tag=="a"||tag=="s"||tag=="e"||tag=="g"||tag=="k"||tag=="r"||tag=="sling") && Int(r[1])>cutoff;
     }
     List<Event> Bucket(int n){
         var list=new List<Event>();string file=Path.Combine(spool,n+".jsonl");if(!File.Exists(file))return list;
@@ -322,7 +329,7 @@ public sealed partial class MissionExporter {
     }
     void Apply(Dictionary<int,Actor> actors,object[] r,ref int environment){
         string tag=Str(r[0]);int id=Int(r[2]);
-        if(tag=="f")return;
+        if(tag=="f" || tag=="sling")return;
         if(tag=="s"&&id==-1){environment=Int(r[4]);return;}
         if(tag=="g"){actors.Remove(id);return;}
         Actor a;if(!actors.TryGetValue(id,out a)){a=new Actor();actors.Add(id,a);}
