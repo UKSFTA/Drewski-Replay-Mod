@@ -211,7 +211,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             call BRP_fnc_effectFrame;
             call BRP_fnc_engineAudioFrame;
             BRP_profileEffects=(diag_tickTime-_fxStart)*1000;
-            if (BRP_playing && {BRP_time >= BRP_duration}) then {BRP_playing = false; call BRP_fnc_pausedState;};
+            if (BRP_playing && {BRP_time >= BRP_duration}) then {BRP_playing = false; call BRP_fnc_poolClear; call BRP_fnc_pausedState;};
         };
     };
     [_dt] call BRP_fnc_cameraFrame;
@@ -221,5 +221,5 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
     [_frameStart,_frameGap] call BRP_fnc_profileFrame;
 }];
 BRP_drawEH = addMissionEventHandler ["Draw3D", {if (BRP_running && {!BRP_loading}) then {call BRP_fnc_drawHighlights;}; if (BRP_running && {!BRP_loading} && {count BRP_turretStreaks>0}) then {call BRP_fnc_drawTurretShots;}; if (BRP_running && {BRP_hud} && {!BRP_loading}) then {call BRP_fnc_labels;};}];
-addMissionEventHandler ["Ended", {BRP_running=false; call DRL_fnc_clear; camUseNVG false; call BRP_fnc_clearEffects; call BRP_fnc_clearSling; 0 fadeSound BRP_soundVolume; BRP_camera cameraEffect ["TERMINATE","BACK"]; camDestroy BRP_camera;}];
+addMissionEventHandler ["Ended", {BRP_running=false; call BRP_fnc_poolClear; call DRL_fnc_clear; camUseNVG false; call BRP_fnc_clearEffects; call BRP_fnc_clearSling; 0 fadeSound BRP_soundVolume; BRP_camera cameraEffect ["TERMINATE","BACK"]; camDestroy BRP_camera;}];
 
