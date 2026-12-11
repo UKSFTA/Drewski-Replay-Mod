@@ -10,8 +10,8 @@ const assert = require('node:assert/strict');
 const {main, pack} = require('../mission-files.cjs');
 const {openPbo} = require('../../producer/portable/lib/pbo-runtime.cjs');
 
-// Golden values re-recorded after the generated grenade layer joined the payload.
-const GOLDEN_SHA256 = 'd86ef27f377faae06266d9f2a228a5620972541d2b0f57e689f109c327260166';
+// Golden values re-recorded for the merged grenade and parachute payload.
+const GOLDEN_SHA256 = '0660694ea5d6e11db715a1159a7d4d887cf0bae174b81e27559951d5b63c5653';
 const GOLDEN_MEMBERS = [
     'bellum\\audit-grenades.sqf',
     'bellum\\config.sqf',

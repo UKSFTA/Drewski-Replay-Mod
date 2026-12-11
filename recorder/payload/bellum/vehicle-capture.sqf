@@ -35,3 +35,34 @@ BAR_fnc_observeVehicleDamage = {
         _vehicle setVariable ["BAR_damageDirty",true];
     }];
 };
+// The playback rebuilds the rope itself, so record only the relation and its length.
+// RopeAttach and RopeBreak fire on the machine that owns the helicopter. An engine
+// sling load uses four ropes, so the pair is recorded once per attach and detach.
+BAR_fnc_slingRow = {
+    params ["_heli","_cargo","_rope","_attached"];
+    if (isNil "BAR_running" || {!BAR_running} || {isNil "BAR_startTime"} || {isNil "BAR_fnc_richPush"}) exitWith {};
+    if (isNull _heli || {isNull _cargo} || {_cargo isKindOf "CAManBase"} || {!local _heli}) exitWith {};
+    private _heliId=_heli getVariable ["BAR_id",-1];
+    private _cargoId=_cargo getVariable ["BAR_id",-1];
+    if (_heliId<0 || {_cargoId<0}) exitWith {};
+    if (isNil "BAR_slingPairs") then {BAR_slingPairs=createHashMap;};
+    private _pair=format ["%1:%2",_heliId,_cargoId];
+    private _was=BAR_slingPairs getOrDefault [_pair,false];
+    private _emit=false;
+    if (_attached) then {
+        if (!_was) then {BAR_slingPairs set [_pair,true]; _emit=true;};
+    } else {
+        // A break of one rope leaves the cargo attached by the others.
+        if (_was && {((ropeAttachedObjects _heli) findIf {_x isEqualTo _cargo}) < 0}) then {BAR_slingPairs set [_pair,false]; _emit=true;};
+    };
+    if (!_emit) exitWith {};
+    private _length=if (_attached) then {round (ropeLength _rope)} else {-1};
+    [_heli,[["sling",call BAR_fnc_ms,_heliId,_cargoId,_length]]] call BAR_fnc_richPush;
+};
+BAR_fnc_observeSling = {
+    params ["_o"];
+    if (_o isKindOf "CAManBase" || {_o getVariable ["BAR_slingObserver",false]}) exitWith {};
+    _o setVariable ["BAR_slingObserver",true];
+    _o addEventHandler ["RopeAttach",{params ["_heli","_rope","_cargo"]; [_heli,_cargo,_rope,true] call BAR_fnc_slingRow;}];
+    _o addEventHandler ["RopeBreak",{params ["_heli","_rope","_cargo"]; [_heli,_cargo,_rope,false] call BAR_fnc_slingRow;}];
+};

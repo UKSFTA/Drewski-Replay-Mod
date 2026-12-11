@@ -125,6 +125,7 @@ call compile preprocessFileLineNumbers "replay\config-effects.sqf";
 call compile preprocessFileLineNumbers "replay\native-explosions.sqf";
 call compile preprocessFileLineNumbers "replay\destruction.sqf";
 call compile preprocessFileLineNumbers "replay\effects.sqf";
+call compile preprocessFileLineNumbers "replay\sling.sqf";
 call compile preprocessFileLineNumbers "replay\missiles.sqf";
 call compile preprocessFileLineNumbers "replay\launcher-smoke.sqf";
 call compile preprocessFileLineNumbers "replay\whizz.sqf";
@@ -220,5 +221,5 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
     [_frameStart,_frameGap] call BRP_fnc_profileFrame;
 }];
 BRP_drawEH = addMissionEventHandler ["Draw3D", {if (BRP_running && {!BRP_loading}) then {call BRP_fnc_drawHighlights;}; if (BRP_running && {!BRP_loading} && {count BRP_turretStreaks>0}) then {call BRP_fnc_drawTurretShots;}; if (BRP_running && {BRP_hud} && {!BRP_loading}) then {call BRP_fnc_labels;};}];
-addMissionEventHandler ["Ended", {BRP_running=false; call DRL_fnc_clear; camUseNVG false; call BRP_fnc_clearEffects; 0 fadeSound BRP_soundVolume; BRP_camera cameraEffect ["TERMINATE","BACK"]; camDestroy BRP_camera;}];
+addMissionEventHandler ["Ended", {BRP_running=false; call DRL_fnc_clear; camUseNVG false; call BRP_fnc_clearEffects; call BRP_fnc_clearSling; 0 fadeSound BRP_soundVolume; BRP_camera cameraEffect ["TERMINATE","BACK"]; camDestroy BRP_camera;}];
 
