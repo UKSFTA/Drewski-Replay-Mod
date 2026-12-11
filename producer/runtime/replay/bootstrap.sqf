@@ -141,6 +141,13 @@ call compile preprocessFileLineNumbers "replay\player.sqf";
 call compile preprocessFileLineNumbers "replay\pitch.sqf";
 call compile preprocessFileLineNumbers "replay\stance-time.sqf"; call compile preprocessFileLineNumbers "replay\layer116.sqf";
 call compile preprocessFileLineNumbers "replay\turret-pose.sqf";
+call compile preprocessFileLineNumbers "replay\warmup.sqf";
+// Read every page and prepare every chunk index before the first frame runs.
+BRP_status="Reading replay";
+call BRP_fnc_prebuildPages;
+BRP_status="Preparing replay";
+call BRP_fnc_prebuildChunks;
+call BRP_fnc_warmPass;
 
 {diag_log format ["Drewski Replay Mod: %1",_x];} forEach (BRP_manifest select 8);
 [] spawn {
@@ -206,7 +213,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             };
             BRP_profileRender=(diag_tickTime-_renderStart)*1000;
             private _fxStart=diag_tickTime;
-            {[_x] call BRP_fnc_effectEvent;} forEach BRP_pendingEffects;
+            call BRP_fnc_queueEffects;
             BRP_pendingEffects=[];
             call BRP_fnc_nativeShotFrame;
             call BRP_fnc_effectFrame;
