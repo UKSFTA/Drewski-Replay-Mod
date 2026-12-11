@@ -1,0 +1,456 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Bellum.Cli {
+    // Installs the recorder into an Eden mission without PowerShell: the payload
+    // is embedded in the tool and written with the same refusals, the same backup
+    // folder and the same atomic write that recorder/Install-Recorder.ps1 uses.
+    internal static class Recorder {
+        const string ResourcePrefix="payload/";
+        const string PayloadFile="upgrade-hashes.json";
+        static readonly string[] Rules=new string[]{"BAR_fnc_receive","BAR_fnc_deliveryAck"};
+        static readonly int[] Targets=new int[]{2,1};
+        static readonly Regex HookPattern=new Regex("(?im)\\b(?:execVM|preprocessFileLineNumbers)\\s+[\"']bellum[\\\\/]init\\.sqf[\"']");
+        static readonly Regex Ignored=new Regex("(?ms)/\\*.*?\\*/|//[^\\r\\n]*|\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'");
+        const string PolicyLine="Using the existing game/mod remote execution policy. A server that supplies its own allowlist must allow the recorder functions.";
+
+        public static int Run(string mission,string destination,string node) {
+            // Resolve the packer first, so a missing Node.js fails before the
+            // mission is changed.
+            string executable=HostTools.Node(node);
+            string script=HostTools.Scripts("mission-files.cjs");
+            string root=Root(mission);
+            string payload=Extract();
+            try {
+                Install(root,payload);
+            } finally {
+                Delete(payload);
+            }
+            string target=destination==null || destination.Length==0
+                ? Path.Combine(Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)),"dist")
+                : Path.GetFullPath(destination);
+            if (HostTools.Run(executable,new string[]{script,"record",root,target})!=0)
+                throw new CliException(CliException.Failure,"The recorder is installed, but the mission was not packed. Fix the message above and run record again.");
+            string pbo=Path.Combine(target,Path.GetFileName(root)+".pbo");
+            if (!File.Exists(pbo))
+                throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission until the packer succeeds.");
+            Console.Out.WriteLine(pbo);
+            Console.Out.WriteLine("Upload "+Path.GetFileName(pbo)+" to the mpmissions folder on the server, and keep logging enabled: the recorder writes the capture to the server log.");
+            return CliException.Success;
+        }
+
+        static string Root(string mission) {
+            string full=Path.GetFullPath(mission);
+            if (File.Exists(full)) {
+                if (!String.Equals(Path.GetFileName(full),"mission.sqm",OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    throw new CliException(CliException.NotFound,"Choose the unpacked mission folder or its mission.sqm. Open a packed mission from its Eden source first.");
+                full=Path.GetDirectoryName(full);
+            } else if (!Directory.Exists(full)) {
+                throw new CliException(CliException.NotFound,"Choose the unpacked mission folder. Not found: "+full);
+            }
+            if (Existing(full,"mission.sqm")==null)
+                throw new CliException(CliException.NotFound,"This folder needs a mission.sqm file. Select the individual Eden mission folder.");
+            return Path.GetFullPath(full);
+        }
+
+        // Writes the embedded payload into a temporary folder, which the caller
+        // removes. The tool needs no source tree and no PowerShell.
+        static string Extract() {
+            string area=Path.Combine(Path.GetTempPath(),"DrewskiReplay-Payload-"+Guid.NewGuid().ToString("N"));
+            string payload=Directory.CreateDirectory(area).FullName;
+            Assembly assembly=Assembly.GetEntryAssembly();
+            if (assembly==null) assembly=typeof(Recorder).Assembly;
+            int files=0;
+            bool hashes=false;
+            foreach (string name in assembly.GetManifestResourceNames()) {
+                string normal=name.Replace('\\','/');
+                if (!normal.StartsWith(ResourcePrefix,StringComparison.Ordinal)) continue;
+                string relative=normal.Substring(ResourcePrefix.Length);
+                if (relative.Length==0) continue;
+                string target=Path.Combine(payload,relative.Replace('/',Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                using (Stream input=assembly.GetManifestResourceStream(name))
+                using (FileStream output=File.Create(target)) {
+                    if (input==null) throw new CliException(CliException.Failure,"The tool cannot read its embedded recorder payload.");
+                    input.CopyTo(output);
+                }
+                if (String.Equals(relative,PayloadFile,StringComparison.Ordinal)) hashes=true;
+                else files++;
+            }
+            if (files==0 || !hashes)
+                throw new CliException(CliException.Failure,"The tool holds no recorder payload. Build it again from the full source tree.");
+            return payload;
+        }
+
+        static void Delete(string payload) {
+            string owned=Path.GetFullPath(payload);
+            string temp=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+            if (String.Equals(Path.GetDirectoryName(owned),temp,StringComparison.Ordinal) &&
+                Regex.IsMatch(Path.GetFileName(owned),"^DrewskiReplay-Payload-[a-f0-9]{32}$"))
+                Directory.Delete(owned,true);
+        }
+
+        static void Install(string root,string payload) {
+            string parent=Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+            string backupBase=Path.Combine(Path.Combine(parent,".drewski-replay-backups"),Path.GetFileName(root));
+            Directory.CreateDirectory(backupBase);
+            FileStream guard;
+            try {
+                guard=new FileStream(Path.Combine(backupBase,"install.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
+            } catch (Exception error) {
+                throw new CliException(CliException.Failure,"Cannot lock this mission for installation. Another install may be running or the parent directory may be read-only. "+error.Message);
+            }
+            using (guard) {
+                List<Change> pending=Collect(root,payload);
+                if (pending.Count==0) {
+                    Console.Out.WriteLine("Recorder is already installed.");
+                    return;
+                }
+                Apply(root,parent,backupBase,pending);
+            }
+        }
+
+        static List<Change> Collect(string root,string payload) {
+            var pending=new List<Change>();
+            Dictionary<string,List<string>> known=Known(payload);
+            string folder=Subdirectory(root,"bellum");
+            foreach (string file in Directory.GetFiles(Path.Combine(payload,"bellum"))) {
+                string name=Path.GetFileName(file);
+                byte[] bytes=File.ReadAllBytes(file);
+                string target=Target(folder,name);
+                string relative="bellum\\"+name;
+                byte[] original=File.Exists(target) ? File.ReadAllBytes(target) : null;
+                if (original!=null) {
+                    string installed=Digest(original);
+                    string wanted=Digest(bytes);
+                    if (!String.Equals(installed,wanted,StringComparison.Ordinal) && !Prior(known,name,installed))
+                        throw new CliException(CliException.Failure,"The mission has a customized "+relative+". Back up and reconcile that recorder file before installation.");
+                    if (String.Equals(installed,wanted,StringComparison.Ordinal)) continue;
+                }
+                pending.Add(new Change(relative,target,bytes,original));
+            }
+            Hook(root,pending);
+            Policy(root,pending);
+            return pending;
+        }
+
+        // The hook may already be in place, and a commented-out or quoted copy
+        // does not count, so only code outside comments and literals matches.
+        static void Hook(string root,List<Change> pending) {
+            var names=new string[]{"init.sqf","initServer.sqf"};
+            var docs=new List<MissionText>();
+            var files=new List<string>();
+            string primary=null;
+            bool present=false;
+            foreach (string name in names) {
+                string file=Existing(root,name);
+                if (file==null) file=Path.Combine(root,name);
+                MissionText doc=ReadText(file);
+                List<Match> active=CodeMatches(doc.Text,HookPattern);
+                if (active.Count>1)
+                    throw new CliException(CliException.Failure,"Multiple recorder launch statements are active in "+name+". Keep one startup that runs on every machine.");
+                if (active.Count==1) present=true;
+                if (name=="init.sqf") { primary=file; docs.Add(doc); files.Add(file); }
+            }
+            if (present) {
+                Console.Out.WriteLine("Existing recorder startup retained. It must execute on the server, clients and headless clients.");
+                return;
+            }
+            MissionText init=docs[0];
+            string text="// Drewski Replay Mod"+init.NewLine+"[] execVM \"bellum\\init.sqf\";"+init.NewLine+init.Text;
+            pending.Add(new Change("init.sqf",files[0],init.Encode(text),init.Original));
+        }
+
+        // An explicit CfgRemoteExec policy must allow the two recorder routes.
+        // When it already does, nothing changes; when it does not, the mission is
+        // refused rather than left with a policy that drops the capture.
+        static void Policy(string root,List<Change> pending) {
+            string file=Existing(root,"description.ext");
+            if (file==null) {
+                Console.Out.WriteLine(PolicyLine);
+                return;
+            }
+            MissionText doc=ReadText(file);
+            string mask=Mask(doc.Text);
+            List<ClassRange> policies=FindClasses(mask,"CfgRemoteExec",0,mask.Length);
+            if (policies.Count==0) {
+                if (Regex.IsMatch(mask,"\\bCfgRemoteExec\\b"))
+                    throw new CliException(CliException.Failure,"The mission constructs CfgRemoteExec through a macro or import. Merge bellum\\remoteExec.hpp into its active Functions policy, then run record again.");
+                Console.Out.WriteLine(PolicyLine);
+                return;
+            }
+            if (policies.Count!=1)
+                throw new CliException(CliException.Failure,"Several mission CfgRemoteExec definitions were found. Merge the two recorder functions into the active policy before installation.");
+            ClassRange policy=policies[0];
+            List<ClassRange> functions=FindClasses(mask,"Functions",policy.Open+1,policy.Close);
+            if (functions.Count>1)
+                throw new CliException(CliException.Failure,"Multiple Functions policies found. Make the active remote execution policy explicit first.");
+            string policyText=mask.Substring(policy.Open+1,policy.Close-policy.Open-1);
+            if (Regex.IsMatch(policyText,"(?im)^\\s*#\\s*(if|include|else|endif|define)"))
+                throw new CliException(CliException.Failure,"The remote execution policy contains conditional or unavailable includes. Use explicit local function definitions so the installer can verify both recorder routes.");
+            ClassRange scope=functions.Count>0 ? functions[0] : policy;
+            if (functions.Count>0) {
+                string body=mask.Substring(scope.Open+1,scope.Close-scope.Open-1);
+                Match mode=Regex.Match(body,"(?i)\\bmode\\s*=\\s*([^;]+);");
+                if (mode.Success) {
+                    string value=mode.Groups[1].Value.Trim();
+                    if (value!="1" && value!="2")
+                        throw new CliException(CliException.Failure,"CfgRemoteExec blocks remote functions or sets mode through a macro. Set an explicit allowed mission policy before installing.");
+                }
+            }
+            var missing=new List<string>();
+            for (int i=0;i<Rules.Length;i++) {
+                List<ClassRange> defs=FindClasses(mask,Rules[i],scope.Open+1,scope.Close);
+                if (defs.Count>1) throw new CliException(CliException.Failure,"Duplicate remote execution definition: "+Rules[i]);
+                if (defs.Count==0) {
+                    missing.Add("class "+Rules[i]+" { allowedTargets = "+Targets[i].ToString(CultureInfo.InvariantCulture)+"; jip = 0; };");
+                    continue;
+                }
+                string member=mask.Substring(defs[0].Open+1,defs[0].Close-defs[0].Open-1);
+                Match allowed=Regex.Match(member,"(?i)\\ballowedTargets\\s*=\\s*(\\d+)\\s*;");
+                if (!allowed.Success || allowed.Groups[1].Value!=Targets[i].ToString(CultureInfo.InvariantCulture))
+                    throw new CliException(CliException.Failure,"Existing "+Rules[i]+" policy needs allowedTargets = "+Targets[i].ToString(CultureInfo.InvariantCulture)+". It was left intact.");
+            }
+            if (missing.Count==0) return;
+            throw new CliException(CliException.Failure,"The mission CfgRemoteExec policy needs "+String.Join(" and ",missing.ToArray())+" Merge bellum\\remoteExec.hpp into the active Functions policy, then run record again.");
+        }
+
+        static void Apply(string root,string parent,string backupBase,List<Change> pending) {
+            string transaction=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N").Substring(0,8);
+            string backup=Path.Combine(backupBase,transaction);
+            Directory.CreateDirectory(backup);
+            var manifest=new StringBuilder();
+            manifest.Append('[');
+            for (int i=0;i<pending.Count;i++) {
+                Change change=pending[i];
+                if (i>0) manifest.Append(',');
+                if (change.Original!=null) {
+                    string saved=Path.Combine(backup,change.Relative.Replace('\\',Path.DirectorySeparatorChar));
+                    Directory.CreateDirectory(Path.GetDirectoryName(saved));
+                    File.WriteAllBytes(saved,change.Original);
+                }
+                manifest.Append("{\"path\":\"").Append(change.Relative.Replace("\\","\\\\"))
+                    .Append("\",\"existed\":").Append(change.Original!=null ? "true" : "false")
+                    .Append(",\"installedHash\":\"").Append(Digest(change.Bytes)).Append("\"}");
+            }
+            manifest.Append(']');
+            File.WriteAllText(Path.Combine(backup,"install-manifest.json"),manifest.ToString());
+            var applied=new List<Change>();
+            try {
+                foreach (Change change in pending) {
+                    bool exists=File.Exists(change.File);
+                    if (exists!=(change.Original!=null) || (exists && !String.Equals(Digest(File.ReadAllBytes(change.File)),Digest(change.Original),StringComparison.Ordinal)))
+                        throw new CliException(CliException.Failure,"Changed during installation: "+change.Relative+". Close other editors and retry.");
+                    WriteAtomic(change.File,change.Bytes);
+                    applied.Add(change);
+                    if (!String.Equals(Digest(File.ReadAllBytes(change.File)),Digest(change.Bytes),StringComparison.Ordinal))
+                        throw new CliException(CliException.Failure,"Write verification failed: "+change.Relative);
+                }
+            } catch (CliException failure) {
+                var errors=new List<string>();
+                for (int i=applied.Count-1;i>=0;i--) {
+                    Change change=applied[i];
+                    try {
+                        if (change.Original==null) File.Delete(change.File);
+                        else WriteAtomic(change.File,change.Original);
+                    } catch (Exception error) {
+                        errors.Add(error.Message);
+                    }
+                }
+                if (errors.Count>0)
+                    throw new CliException(CliException.Failure,failure.Message+" Rollback needs attention. Backups: "+backup+". "+String.Join(" ",errors.ToArray()));
+                throw new CliException(CliException.Failure,failure.Message+" Original mission files restored. Backups: "+backup);
+            }
+            Console.Out.WriteLine("Installed the recorder. "+applied.Count.ToString(CultureInfo.InvariantCulture)+" file(s) verified.");
+            Console.Out.WriteLine("Backup: "+backup);
+        }
+
+        static void WriteAtomic(string file,byte[] bytes) {
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string temp=file+".new-"+Guid.NewGuid().ToString("N");
+            try {
+                File.WriteAllBytes(temp,bytes);
+                if (File.Exists(file)) File.Replace(temp,file,null);
+                else File.Move(temp,file);
+            } finally {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+
+        static Dictionary<string,List<string>> Known(string payload) {
+            var known=new Dictionary<string,List<string>>(StringComparer.OrdinalIgnoreCase);
+            string file=Path.Combine(payload,PayloadFile);
+            if (!File.Exists(file)) return known;
+            string text=File.ReadAllText(file);
+            foreach (Match entry in Regex.Matches(text,"\"([^\"]+)\"\\s*:\\s*\\[([^\\]]*)\\]")) {
+                var hashes=new List<string>();
+                foreach (Match hash in Regex.Matches(entry.Groups[2].Value,"\"([0-9a-fA-F]{64})\""))
+                    hashes.Add(hash.Groups[1].Value.ToLowerInvariant());
+                known[entry.Groups[1].Value]=hashes;
+            }
+            return known;
+        }
+
+        static bool Prior(Dictionary<string,List<string>> known,string name,string digest) {
+            List<string> hashes;
+            return known.TryGetValue(name,out hashes) && hashes.Contains(digest);
+        }
+
+        static string Digest(byte[] bytes) {
+            using (SHA256 sha=SHA256.Create()) {
+                byte[] hash=sha.ComputeHash(bytes);
+                var text=new StringBuilder(hash.Length*2);
+                foreach (byte value in hash) text.Append(value.ToString("x2",CultureInfo.InvariantCulture));
+                return text.ToString();
+            }
+        }
+
+        static MissionText ReadText(string path) {
+            Encoding encoding=new UTF8Encoding(false,true);
+            byte[] bom=new byte[0];
+            byte[] original=null;
+            string text=String.Empty;
+            if (File.Exists(path)) {
+                original=File.ReadAllBytes(path);
+                foreach (Encoding candidate in new Encoding[]{Encoding.UTF32,Encoding.Unicode,Encoding.BigEndianUnicode,Encoding.UTF8}) {
+                    byte[] prefix=candidate.GetPreamble();
+                    if (original.Length<prefix.Length || prefix.Length==0) continue;
+                    bool same=true;
+                    for (int i=0;i<prefix.Length;i++) if (original[i]!=prefix[i]) { same=false; break; }
+                    if (!same) continue;
+                    encoding=candidate;
+                    bom=prefix;
+                    break;
+                }
+                try {
+                    text=encoding.GetString(original,bom.Length,original.Length-bom.Length);
+                } catch (DecoderFallbackException) {
+                    throw new CliException(CliException.Failure,"Unsupported text encoding in "+path+". Save the file as UTF-8 in your editor and retry.");
+                }
+            }
+            string newLine=text.IndexOf((char)10)>=0 && text.IndexOf((char)13)<0 ? "\n" : Environment.NewLine;
+            return new MissionText(text,encoding,bom,original,newLine);
+        }
+
+        // Comments and literals become same-length spaces, so a directive inside
+        // them cannot be mistaken for a live statement.
+        static string Mask(string text) {
+            return Ignored.Replace(text,delegate(Match match) {
+                return Regex.Replace(match.Value,"[^\\r\\n]"," ");
+            });
+        }
+
+        static List<Match> CodeMatches(string text,Regex pattern) {
+            string mask=Mask(text);
+            var found=new List<Match>();
+            foreach (Match match in pattern.Matches(text)) {
+                int offset=match.Index;
+                while (offset<match.Index+match.Length && Char.IsWhiteSpace(text[offset])) offset++;
+                if (offset<mask.Length && mask[offset]==text[offset]) found.Add(match);
+            }
+            return found;
+        }
+
+        static List<ClassRange> FindClasses(string mask,string name,int first,int last) {
+            var found=new List<ClassRange>();
+            if (last<=first) return found;
+            string part=mask.Substring(first,last-first);
+            var pattern=new Regex("(?i)\\bclass\\s+"+Regex.Escape(name)+"\\s*(?::[^{};]+)?\\{");
+            foreach (Match match in pattern.Matches(part)) {
+                string prefix=part.Substring(0,match.Index);
+                if (Count(prefix,'{')!=Count(prefix,'}')) continue;
+                int open=first+match.Index+match.Length-1;
+                int depth=1;
+                int close=open+1;
+                while (close<last) {
+                    if (mask[close]=='{') depth++;
+                    if (mask[close]=='}') {
+                        depth--;
+                        if (depth==0) break;
+                    }
+                    close++;
+                }
+                if (close>=last)
+                    throw new CliException(CliException.Failure,"Unbalanced class "+name+" in the mission configuration.");
+                found.Add(new ClassRange(open,close));
+            }
+            return found;
+        }
+
+        static int Count(string text,char value) {
+            int count=0;
+            foreach (char current in text) if (current==value) count++;
+            return count;
+        }
+
+        static string Existing(string directory,string name) {
+            StringComparison comparison=OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string exact=Path.Combine(directory,name);
+            if (File.Exists(exact)) return exact;
+            if (!Directory.Exists(directory)) return null;
+            foreach (string file in Directory.GetFiles(directory))
+                if (String.Equals(Path.GetFileName(file),name,comparison)) return file;
+            return null;
+        }
+
+        static string Subdirectory(string root,string name) {
+            string exact=Path.Combine(root,name);
+            if (Directory.Exists(exact) || !OperatingSystem.IsWindows()) return exact;
+            foreach (string child in Directory.GetDirectories(root))
+                if (String.Equals(Path.GetFileName(child),name,StringComparison.OrdinalIgnoreCase)) return child;
+            return exact;
+        }
+
+        static string Target(string folder,string name) {
+            string existing=Existing(folder,name);
+            return existing!=null ? existing : Path.Combine(folder,name);
+        }
+
+        sealed class Change {
+            public readonly string Relative;
+            public readonly string File;
+            public readonly byte[] Bytes;
+            public readonly byte[] Original;
+            public Change(string relative,string file,byte[] bytes,byte[] original) {
+                Relative=relative;
+                File=file;
+                Bytes=bytes;
+                Original=original;
+            }
+        }
+
+        sealed class ClassRange {
+            public readonly int Open;
+            public readonly int Close;
+            public ClassRange(int open,int close) { Open=open; Close=close; }
+        }
+
+        sealed class MissionText {
+            public readonly string Text;
+            public readonly Encoding Encoding;
+            public readonly byte[] Bom;
+            public readonly byte[] Original;
+            public readonly string NewLine;
+            public MissionText(string text,Encoding encoding,byte[] bom,byte[] original,string newLine) {
+                Text=text;
+                Encoding=encoding;
+                Bom=bom;
+                Original=original;
+                NewLine=newLine;
+            }
+            public byte[] Encode(string text) {
+                byte[] body=Encoding.GetBytes(text);
+                var bytes=new byte[Bom.Length+body.Length];
+                Array.Copy(Bom,bytes,Bom.Length);
+                Array.Copy(body,0,bytes,Bom.Length,body.Length);
+                return bytes;
+            }
+        }
+    }
+}

@@ -18,7 +18,7 @@ namespace Bellum.Cli {
                 ConvertPbo(source,destination,node,bank);
                 return;
             }
-            if (!Supported(source)) throw new CliException(CliException.NotFound,"Choose a .rpt, .rpt.gz, .aar.gz, .brl or prepared .pbo file.");
+            if (!Supported(source)) throw new CliException(CliException.NotFound,"Choose a .rpt, .rpt.gz, .aar.gz, .brl, .log or prepared .pbo file.");
             string executable=HostTools.Node(node);
             string master=GameLocator.Find(game,HostTools.ToolDirectory());
             string tempRoot=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
@@ -27,7 +27,8 @@ namespace Bellum.Cli {
             string job=Directory.CreateDirectory(jobPath).FullName;
             try {
                 string recording=source;
-                if (source.EndsWith(".brl",StringComparison.OrdinalIgnoreCase)) recording=Unpack(source,job);
+                if (source.EndsWith(".log",StringComparison.OrdinalIgnoreCase)) recording=StageLog(source,job);
+                else if (source.EndsWith(".brl",StringComparison.OrdinalIgnoreCase)) recording=Unpack(source,job);
                 List<Round> rounds=Discover(recording,Path.Combine(job,"decoded"),session,recover);
                 if (rounds.Count==0) throw new CliException(CliException.Failure,"No recorder sessions were found. Use the RPT from the machine that hosted the recorded mission.");
                 if (session>0) {
@@ -58,10 +59,19 @@ namespace Bellum.Cli {
         }
 
         static bool Supported(string source) {
-            string[] extensions=new string[]{".rpt",".rpt.gz",".aar.gz",".brl"};
+            string[] extensions=new string[]{".rpt",".rpt.gz",".aar.gz",".brl",".log"};
             foreach (string extension in extensions)
                 if (source.EndsWith(extension,StringComparison.OrdinalIgnoreCase)) return true;
             return false;
+        }
+
+        // The decoder reads .rpt only, so a .log capture is copied to a staged
+        // .rpt in the job folder. The job folder is removed on every exit.
+        static string StageLog(string source,string job) {
+            string staged=Path.Combine(job,"recording.rpt");
+            File.Copy(source,staged,true);
+            Console.Out.WriteLine("Staged "+source+" as "+staged+" because the converter reads .rpt files.");
+            return staged;
         }
 
         // A single compressed round carries its number in the file name; a log or

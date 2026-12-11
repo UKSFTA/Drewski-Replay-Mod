@@ -115,7 +115,7 @@ async function commit(temp, dest) {
   console.log('SHA-256 '+expected+'\n'+dest);
 }
 async function main([mode, input, directory]) {
-  if(!['pack','prepare','install'].includes(mode)||!input||!directory)throw Error('Expected prepare, pack or install with a source and a destination.');
+  if(!['pack','prepare','record','install'].includes(mode)||!input||!directory)throw Error('Expected prepare, pack, record or install with a source and a destination.');
   const packing=mode!=='install';
   const source=await fs.promises.realpath(input);
   const name=path.basename(source)+(packing?'.pbo':'');
@@ -124,7 +124,8 @@ async function main([mode, input, directory]) {
   // Resolve existing ancestors before creating any output below a possible alias to the source folder.
   let existing=parent;while(!fs.existsSync(existing))existing=path.dirname(existing);
   parent=path.join(await fs.promises.realpath(existing),path.relative(existing,parent));
-  if(packing){if(!outside(source,parent))throw Error('Choose a destination outside the editable mission.');presentMission(source,mode==='prepare');}
+  // record installs the recorder itself, so it must not run the PowerShell installer.
+  if(packing){if(!outside(source,parent))throw Error('Choose a destination outside the editable mission.');if(mode!=='record')presentMission(source,mode==='prepare');}
   else validateReplay(source);
   await fs.promises.mkdir(parent,{recursive:true});
   const dest=path.join(parent,name);

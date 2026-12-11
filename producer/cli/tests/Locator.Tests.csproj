@@ -19,6 +19,8 @@
   <ItemGroup>
     <Compile Include="..\CliException.cs" Link="CliException.cs" />
     <Compile Include="..\GameLocator.cs" Link="GameLocator.cs" />
+    <Compile Include="..\Missions.cs" Link="Missions.cs" />
+    <Compile Include="..\Selection.cs" Link="Selection.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 

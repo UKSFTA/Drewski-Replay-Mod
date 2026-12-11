@@ -22,4 +22,14 @@
     <Compile Include="*.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The recorder payload travels inside the tool, so `record` needs no
+         source tree and no PowerShell. Resource names keep the payload layout
+         under the `payload/` prefix that Recorder.Extract reads. -->
+    <EmbeddedResource Include="..\..\recorder\payload\**\*"
+                      LogicalName="payload\%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\recorder\upgrade-hashes.json"
+                      LogicalName="payload\upgrade-hashes.json" />
+  </ItemGroup>
+
 </Project>
