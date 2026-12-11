@@ -9,6 +9,7 @@ BRP_fnc_clearEffects={
     {deleteVehicle _y;} forEach BRP_fxObjects; BRP_fxObjects=createHashMap;
     {deleteVehicle (_x select 0);} forEach BRP_fxTransient; BRP_fxTransient=[];
     call BRP_fnc_clearMissiles;
+    call BRP_fnc_clearLauncherSmoke;
     {stopSound (_x select 0);} forEach BRP_fxSounds; BRP_fxSounds=[];
 };
 BRP_fnc_soundSample={
@@ -56,6 +57,7 @@ BRP_fnc_effectEvent={
     if (!(_kind in ["shot","blast","impact","turretShot"])) exitWith {};
     private _pos=[_r select 5] call BRP_fnc_worldPosition;
     if (_pos distance (getPosASL BRP_camera)>1500) exitWith {};
+    [_r] call BRP_fnc_launcherSmoke;
     if (_kind=="impact") exitWith {private _owner=BRP_actors getOrDefault [_r select 2,objNull]; if (!isNull _owner) then {_owner setVariable ["BRD_recentImpact",[BRP_time,_pos]];}; private _class=_r param [6,""];private _surface=_r param [7,""]; private _done=false;
         if (_surface!="" && {_class!=""}) then {
             if (_surface select [0,1]=="#") then {_surface=_surface select [1];};
@@ -221,6 +223,7 @@ BRP_fnc_drawTurretShots={
 BRP_fnc_effectFrame={
     call BRP_fnc_nativeBlastFrame;
     call BRP_fnc_missileFrame;
+    call BRP_fnc_launcherSmokeFrame;
     // Object count is bounded independently of source projectile count.
     private _visible=createHashMap;
     {
