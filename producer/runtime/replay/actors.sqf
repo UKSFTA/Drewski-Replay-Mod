@@ -225,14 +225,12 @@ BRP_fnc_createActor = {
     private _def = _c select 1;
     private _class = _def select 3;
     private _man = (_def select 5) == 0;
-    if (!isClass (configFile >> "CfgVehicles" >> _class)) then {
-        if !(_class in BRP_missing) then {BRP_missing pushBack _class; diag_log format ["Drewski Replay Mod missing asset: %1",_class];};
-        _class = if (_man) then {"B_Soldier_F"} else {"Land_VR_Block_01_F"};
-    };
+    private _known = isClass (configFile >> "CfgVehicles" >> _class);
+    private _model = if (_known) then {getText (configFile >> "CfgVehicles" >> _class >> "model")} else {""};
     private _pose = _c select 2;
     private _pos = [_pose select 3] call BRP_fnc_worldPosition;
     private _o = objNull;
-    if (_man) then {
+    if (_known && {_man}) then {
         private _side = ((_def select 6) - 1) max 0 min 3;
         _o = (BRP_groups select _side) createUnit [_class,ASLToAGL _pos,[],0,"CAN_COLLIDE"];
         _o disableAI "ALL"; _o enableAI "ANIM"; _o enableAI "WEAPONAIM"; _o enableStamina false;
@@ -261,7 +259,8 @@ BRP_fnc_createActor = {
             _unit setAmmo [_weapon,10000];
             _unit disableAI "FIREWEAPON";
         }];
-    } else {
+    };
+    if (_known && {!_man}) then {
         private _steerClass = "BR118_" + _class;
         private _recordedSteering = isClass (configFile >> "CfgVehicles" >> _steerClass);
         private _spawnClass = if (_recordedSteering) then {_steerClass} else {_class};
@@ -280,11 +279,22 @@ BRP_fnc_createActor = {
         _o enableSimulation false;
         if (_o isKindOf "LandVehicle") then {[_o] call BRP_fnc_prepareEngineAudio;};
     };
+    if (isNull _o) then {
+        // A wrong soldier shows the wrong equipment and faction. Draw the recorded
+        // model, then the neutral block, and log the substitution once per class.
+        if (_model != "") then {_o = createSimpleObject [_model,_pos,true];};
+        if (isNull _o) then {_o = createVehicleLocal ["Land_VR_Block_01_F",ASLToAGL _pos,[],0,"CAN_COLLIDE"];};
+        if !(_class in BRP_missing) then {
+            BRP_missing pushBack _class;
+            diag_log format ["DREWSKI_FALLBACK|class=%1|model=%2",_class,if (_model=="") then {"none"} else {_model}];
+        };
+    };
     if (isNull _o) exitWith {
         if ((_issue select 1)==0) then {diag_log format ["Drewski Replay Mod actor creation failed id=%1 class=%2",_id,_class];};
         _issue set [1,diag_tickTime+5]; BRP_actorIssues set [_id,_issue];
     };
-    _o allowDamage false; _o hideObject true; _o setPosASL _pos;
+    _o allowDamage false; _o hideObject true;
+    if (!isSimpleObject _o) then {_o setPosASL _pos;};
     _o setVariable ["BRP_id",_id];
     _o setVariable ["BRP_simActive",_man];
     BRP_actors set [_id,_o]; BRP_renderOrder=nil;
