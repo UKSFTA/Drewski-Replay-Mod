@@ -1,9 +1,9 @@
-// Bullet whizz-by. Vanilla rifle ammunition declares no soundFly and no
-// supersonicCrackNear (weapons_f.pbo, CfgAmmo BulletBase, B_65x39_Caseless,
-// B_556x45_Ball), so the sample comes from CfgAmmo MissileBase, which does
-// declare supersonicCrackNear. No audio file is added.
+// Bullet whizz-by. soundFly is empty for every rifle round in weapons_f.pbo
+// (BulletBase, B_65x39_Caseless, B_556x45_Ball). BulletBase does declare
+// bulletFly1..12 in A3\sounds_f\arsenal\sfx\bullet_flyby, so the sample is read
+// from there. No audio file is added.
 BRP_whizz=true; BRP_whizzSeen=createHashMap; BRP_whizzTimes=[]; BRP_whizzLast=-1;
-BRP_whizzWarned=false; BRP_whizzPlays=0; BRP_whizzSample="";
+BRP_whizzWarned=false; BRP_whizzPlays=0; BRP_whizzSample=""; BRP_whizzResolved=false;
 BRP_fnc_whizzSound={
     // Rifle rounds inherit BulletBase, which declares bulletFly1..12 samples
     // under A3\sounds_f\arsenal\sfx\bullet_flyby. soundFly is empty for every
@@ -37,7 +37,12 @@ BRP_fnc_whizzNear={
 };
 BRP_fnc_whizzFrame={
     if (!BRP_whizz || {!BRP_playing}) exitWith {BRP_whizzLast=BRP_time;};
-    if (BRP_whizzSample=="") then {BRP_whizzSample=call BRP_fnc_whizzSound;};
+    // One config lookup per replay; a missing sample is a settled answer.
+    if (!BRP_whizzResolved) then {
+        BRP_whizzResolved=true;
+        BRP_whizzSample=call BRP_fnc_whizzSound;
+        if (BRP_whizzSample=="") then {diag_log "DREWSKI_WHIZZ|no sample in CfgAmmo BulletBase";};
+    };
     if (BRP_whizzSample=="") exitWith {BRP_whizzLast=BRP_time;};
     private _camera=getPosASL BRP_camera;
     private _previous=BRP_whizzLast;
@@ -61,7 +66,9 @@ BRP_fnc_whizzFrame={
             };
         };
     } forEach (BRP_traceBuckets getOrDefault [floor (BRP_time/250),[]]);
-    {if ((_y)<BRP_time) then {BRP_whizzSeen deleteAt _x;};} forEach BRP_whizzSeen;
+    private _stale=[];
+    {if ((_y)<BRP_time) then {_stale pushBack _x;};} forEach BRP_whizzSeen;
+    {BRP_whizzSeen deleteAt _x;} forEach _stale;
     BRP_whizzLast=BRP_time;
 };
 BRP_fnc_clearWhizz={
