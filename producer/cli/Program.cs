@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Reflection;
 
 namespace Bellum.Cli {
@@ -9,10 +10,11 @@ namespace Bellum.Cli {
 @"Usage: drewski-replay <verb> [options]
 
   decode         --input <recording> --output <directory> [--session <n>] [--recover]
-  convert        --input <recording> (--out|--output) <directory> [--game <path>] [--node <path>]
+  convert        <recording|folder> [--out <directory>] [--game <path>] [--node <path>]
                  [--session <n>] [--recover] [--bank <directory>]
+  record         <mission folder> [--out <directory>] [--node <path>]
   prepare        <mission directory> <destination> [--node <path>]
-  install-replay <replay PBO> <destination> [--node <path>]
+  install-replay <replay PBO> [destination] [--missions <directory>] [--node <path>]
   --version      Print the tool version.";
 
         static int Main(string[] args) {
@@ -33,8 +35,9 @@ namespace Bellum.Cli {
             if (verb=="--version" || verb=="-v") { Console.Out.WriteLine("drewski-replay "+ToolVersion()); return Success; }
             if (verb=="decode") return DecodeCommand(args);
             if (verb=="convert") return ConvertCommand(args);
+            if (verb=="record") return RecordCommand(args);
             if (verb=="prepare") return PackCommand(args,"prepare");
-            if (verb=="install-replay") return PackCommand(args,"install");
+            if (verb=="install-replay") return InstallCommand(args);
             throw new CliException(Usage,"Unknown verb: "+verb);
         }
 
@@ -59,6 +62,7 @@ namespace Bellum.Cli {
             string input=null,output=null,game=null,node=null,bank=null;
             int session=0;
             bool recover=false;
+            var positional=new System.Collections.Generic.List<string>();
             for (int i=1;i<args.Length;i++) {
                 string name=Name(args[i]);
                 if (name=="--input") input=Value(args,ref i,name);
@@ -68,11 +72,59 @@ namespace Bellum.Cli {
                 else if (name=="--bank") bank=Value(args,ref i,name);
                 else if (name=="--session") session=Session(args,ref i,name);
                 else if (name=="--recover") recover=true;
-                else throw new CliException(Usage,"Unknown option for convert: "+name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for convert: "+name);
+                else positional.Add(args[i]);
             }
-            if (input==null || output==null) throw new CliException(Usage,"convert needs --input and --out.");
-            Converter.Run(input,output,game,node,session,recover,bank);
+            if (positional.Count>1) throw new CliException(Usage,"convert takes one recording or one folder.");
+            if (positional.Count==1) {
+                if (input!=null) throw new CliException(Usage,"Give the recording once, as a path or with --input.");
+                input=positional[0];
+            }
+            if (input==null) throw new CliException(Usage,"convert needs a recording or a folder of logs.");
+            // The folder case picks the newest finished log; the ./replays default
+            // keeps the ordinary Linux run free of extra arguments.
+            if (output==null) output=Path.Combine(Environment.CurrentDirectory,"replays");
+            Converter.Run(Selection.Resolve(input),output,game,node,session,recover,bank);
             return Success;
+        }
+
+        static int RecordCommand(string[] args) {
+            string node=null,outDir=null;
+            var positional=new System.Collections.Generic.List<string>();
+            for (int i=1;i<args.Length;i++) {
+                string name=Name(args[i]);
+                if (name=="--node") node=Value(args,ref i,name);
+                else if (name=="--out" || name=="--output") outDir=Value(args,ref i,name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for record: "+name);
+                else positional.Add(args[i]);
+            }
+            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"record needs a mission folder, and optionally an output folder.");
+            if (positional.Count==2) {
+                if (outDir!=null) throw new CliException(Usage,"Give the output folder once, as a path or with --out.");
+                outDir=positional[1];
+            }
+            return Recorder.Run(positional[0],outDir,node);
+        }
+
+        static int InstallCommand(string[] args) {
+            string node=null,missions=null;
+            var positional=new System.Collections.Generic.List<string>();
+            for (int i=1;i<args.Length;i++) {
+                string name=Name(args[i]);
+                if (name=="--node") node=Value(args,ref i,name);
+                else if (name=="--missions") missions=Value(args,ref i,name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for install-replay: "+name);
+                else positional.Add(args[i]);
+            }
+            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"install-replay needs a replay PBO, and optionally a destination.");
+            if (positional.Count==2 && missions!=null) throw new CliException(Usage,"Give either a destination or --missions, not both.");
+            string destination=positional.Count==2 ? positional[1] : Missions.Find(missions);
+            int code=Packer.Run("install",positional[0],destination,node);
+            if (code==CliException.Success) {
+                Console.Out.WriteLine("Replay installed in "+Path.GetFullPath(destination));
+                Console.Out.WriteLine("Enable @DrewskiReplayMod in Arma 3 Launcher with the mod preset the recording used, then open Singleplayer > Scenarios.");
+            }
+            return code;
         }
 
         static int PackCommand(string[] args,string mode) {

@@ -35,8 +35,8 @@ files.
 | --- | --- |
 | Git | Gets the source tree. |
 | .NET SDK 10 | Publishes the converter once. |
-| PowerShell 7 | Runs the recorder installer and the test script. |
-| Node.js 22 or later | `convert`, `prepare` and `install-replay` call it for the packer. |
+| PowerShell 7 | Runs the round-trip test script. |
+| Node.js 22 or later | `convert`, `record`, `prepare` and `install-replay` call it for the packer. |
 | Arma 3 client installation | The converter reads `Addons/anims_f_data.pbo`. A dedicated-server installation holds a different variant that it cannot read. |
 
 Check each one:
@@ -64,30 +64,22 @@ so the server does not need .NET. Copy it somewhere on `PATH`, for example
 drewski-replay --version
 ```
 
-### 2. Install the recorder into the mission
+### 2. Install the recorder and pack the mission
 
-Point `-MissionPath` at the unpacked Eden mission folder. The installer writes a
-`bellum` folder beside the mission and backs up the files it changes.
-
-```
-pwsh -NoProfile -File recorder/Install-Recorder.ps1 \
-    -MissionPath /srv/arma/missions-src/YourMission.Terrain
-```
-
-### 3. Pack the mission for the server
-
-A mission with a recorder must be packed after step 2.
+`record` copies the recorder into the mission, adds the startup line to
+`init.sqf`, backs up every file it changes and packs the mission. It needs no
+PowerShell and no source tree.
 
 ```
-drewski-replay prepare /srv/arma/missions-src/YourMission.Terrain \
-    /srv/arma/Arma 3 Server/mpmissions
+drewski-replay record /srv/arma/YourMission.Terrain
 ```
 
-Copy the resulting `.pbo` to `MPMissions` on the server. The destination in the
-command above is the folder that receives the PBO, so you can pack straight into
-the server's `mpmissions` folder, or pack on a workstation and upload the file.
+The PBO goes to `dist` beside the mission. Add `--out <folder>` to pack into
+another folder, for example the server's `mpmissions`. Copy the resulting `.pbo`
+to `MPMissions` on the server. Keep logging enabled on the server: recording
+uses the server log.
 
-### 4. Start the server with the log captured
+### 3. Start the server with the log captured
 
 Do not pass `-noLogs`. Logging is the recording channel: a test run with
 `-noLogs` produced no recorder row in the captured stream and none in
@@ -102,34 +94,36 @@ cd "/srv/arma/Arma 3 Server"
     -autoInit > /srv/arma/logs/server.rpt 2>&1
 ```
 
-Keep the `.rpt` name. The converter rejects a file ending in `.log`. `-autoInit`
-loads the first mission in `server.cfg` only when the config sets
-`persistent = 1`. `-mpmissions` takes a path relative to the server folder.
+Keep the `.rpt` name. The converter also accepts a `.log` capture: it stages a
+temporary `.rpt` copy and removes it. `-autoInit` loads the first mission in
+`server.cfg` only when the config sets `persistent = 1`. `-mpmissions` takes a
+path relative to the server folder.
 
-### 5. Convert the log
-
-```
-drewski-replay convert --input /srv/arma/logs/server.rpt --out /srv/arma/replays \
-    --game "/path/to/Arma 3"
-```
-
-The tool writes one replay PBO per round and a `.pbo.json` receipt beside it.
-Point `--game` at an Arma 3 client installation. Set `ARMA3_PATH` instead of
-`--game` to reuse one path. Without either, the tool searches its own folder, an
-installation beside it and the Steam library folders. Add `--node <path>` when
-Node is not on `PATH`.
-
-### 6. Check the replay
+### 4. Convert the log
 
 ```
-drewski-replay install-replay /srv/arma/replays/<name>.pbo /srv/arma/check
+drewski-replay convert /srv/arma/logs
 ```
 
-This validates the PBO and copies it into an empty folder. The receipt reports
-the session, the terrain and the duration. Put the PBO in `MPMissions` for
-server playback, or in the client `Missions` folder for singleplayer.
+A folder input picks the newest log that holds both end markers of a finished
+round. The tool writes one replay PBO per round and a `.pbo.json` receipt beside
+it, in `./replays` unless you pass `--out`. The tool finds an Arma 3 client
+installation on its own. Set `ARMA3_PATH` or `--game <path>` to choose one, and
+add `--node <path>` when Node is not on `PATH`.
 
-### 7. Test the whole pipeline
+### 5. Check the replay
+
+```
+drewski-replay install-replay /srv/arma/replays/<name>.pbo
+```
+
+The tool validates the PBO, copies it into the Arma 3 missions folder and prints
+that folder. It finds the Proton prefix for the Linux client. Add
+`--missions <folder>` to install somewhere else. The receipt reports the
+session, the terrain and the duration. Put the PBO in `MPMissions` for server
+playback.
+
+### 6. Test the whole pipeline
 
 The repository ships a repeatable test. It copies the mission, installs the
 recorder, starts the headless server, records one round, converts the log and
@@ -146,10 +140,10 @@ keep the log and the PBO for inspection. The script removes the temporary
 mission folder on success and on failure. Add `-TimeoutSeconds 600` when the
 server is slow to start.
 
-### 8. Play a replay on Linux
+### 7. Play a replay on Linux
 
-Arma 3 under Proton keeps the game's Documents folder inside the prefix. Copy
-the PBO into:
+Arma 3 under Proton keeps the game's Documents folder inside the prefix. It is
+the folder that `install-replay` prints:
 
 ```
 .../steamapps/compatdata/107410/pfx/drive_c/users/steamuser/Documents/Arma 3/Missions
@@ -164,7 +158,7 @@ open **Singleplayer → Scenarios**. Proton playback has not been tested.
 | --- | --- |
 | Exit code `3` | A missing input, game folder or Node.js. Check the path, and point `--game` at a client installation. |
 | Exit code `4` | The conversion failed. Read the message above it and keep the log file. |
-| The converter refuses the log | The file ends in `.log`. Rename the captured stream to `server.rpt`. |
+| The converter finds no finished round | The log holds no `BAR1|[n,["end"` row or no `BELLUM_RECORDER_HEALTH|END` row. Capture both streams for the whole round. |
 | A missing model or class in game | A mod folder name differs in case from the `-mod=` value. Match the folder on disk exactly. |
 | No replay after a round | The server ran with `-noLogs`, or the mission had no recorder. Logging is the recording channel. |
 | `Couldn't find a valid ICU package` | The container image has no ICU. Install `libicu72` or use the sidecar image. |

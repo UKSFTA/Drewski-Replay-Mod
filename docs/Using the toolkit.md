@@ -32,13 +32,17 @@ The .NET tool `drewski-replay` runs the same conversion as the app. It runs on W
 | Task | Command | Equivalent |
 | --- | --- | --- |
 | Decode a log | `drewski-replay decode --input <log> --output <folder> [--session <n>] [--recover]` | None. The app converts in one step. |
-| Convert a log | `drewski-replay convert --input <log> --out <folder> [--game <path>] [--session <n>] [--recover] [--bank <folder>]` | `producer\Convert-Replay.ps1 -InputPath <log> -OutputDirectory <folder>`, or **Replay converter** in the app |
-| Pack a mission | `drewski-replay prepare <mission folder> <destination>` | **Install and export PBO** in **Mission recorder**, or `node scripts\mission-files.cjs prepare <mission> <destination>` |
-| Install a replay | `drewski-replay install-replay <replay pbo> <destination>` | **Install replay** in **Viewer setup**, or `node scripts\mission-files.cjs install <pbo> <destination>` |
+| Convert a log | `drewski-replay convert <log or folder> [--out <folder>] [--game <path>] [--session <n>] [--recover] [--bank <folder>]` | `producer\Convert-Replay.ps1 -InputPath <log> -OutputDirectory <folder>`, or **Replay converter** in the app |
+| Install the recorder and pack | `drewski-replay record <mission folder> [--out <folder>]` | **Install and export PBO** in **Mission recorder** |
+| Pack a mission | `drewski-replay prepare <mission folder> <destination>` | `node scripts\mission-files.cjs prepare <mission> <destination>` |
+| Install a replay | `drewski-replay install-replay <replay pbo> [destination] [--missions <folder>]` | **Install replay** in **Viewer setup**, or `node scripts\mission-files.cjs install <pbo> <destination>` |
 
-- The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl` or `.pbo`.
+- The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder input picks the newest finished log.
+- A `.log` input is staged as a temporary `.rpt` copy, and the tool names the staged file.
+- `--out` defaults to `./replays`. `record` defaults to `dist` beside the mission.
+- `install-replay` finds the Arma 3 missions folder, including the Proton prefix on Linux. `--missions` overrides the destination.
 - `--game <path>` selects the Arma 3 installation for the animation files. `ARMA3_PATH` sets the same path once. Point it at a client installation: a dedicated-server package holds a different animation archive, and the converter cannot read it.
-- `--node <path>` selects the Node.js runtime. `convert`, `prepare` and `install-replay` need Node.js 22 or later.
+- `--node <path>` selects the Node.js runtime. `convert`, `record`, `prepare` and `install-replay` need Node.js 22 or later.
 - `--session <n>` converts one round. Without it, every round is converted.
 - `--recover` keeps damaged rows.
 - A `.brl` input needs `BellumArchive.exe` in `producer\rpt`. That reader runs on Windows only. On Linux, convert the server log instead.

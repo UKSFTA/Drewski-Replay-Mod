@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const {spawnSync} = require('node:child_process');
 const {canonical, fixture} = require('./decode.cjs');
-const {savePbo, member} = require('../portable/lib/pbo-runtime.cjs');
+const {savePbo, member, openPbo} = require('../portable/lib/pbo-runtime.cjs');
 const root = path.resolve(__dirname, '..', '..');
 
 let failures = 0;
@@ -185,6 +185,9 @@ function suite(tool, cliExtra, scratch, required) {
         }
     }
     installReplay(tool, replayPbo || syntheticReplay(scratch), scratch);
+    installReplayDetected(tool, replayPbo || syntheticReplay(scratch), scratch);
+    selection(tool, scratch);
+    record(tool, scratch);
     return finish();
 }
 
@@ -252,6 +255,120 @@ function syntheticReplay(scratch) {
     savePbo(pbo,[member('mission.sqm','"DRPortableDirect"'),member('replay\\actors.sqf','// replay actors')]);
     return pbo;
 }
+
+// One argument: --missions points at a temporary folder, so the detection path
+// and its printed destination are covered without the real game folder.
+function installReplayDetected(tool, pbo, scratch) {
+    const missions = path.join(scratch,'missions','Arma 3','Missions');
+    fs.mkdirSync(missions,{recursive:true});
+    const detected = run(tool,['install-replay',pbo,'--missions',missions,'--node',whichNode()]);
+    const text = (detected.stdout||'')+(detected.stderr||'');
+    check(detected.status===0, 'a one-argument install-replay exited '+detected.status+': '+text.slice(-400));
+    check(fs.existsSync(path.join(missions,path.basename(pbo))), 'a one-argument install-replay copied nothing');
+    check((detected.stdout||'').includes(missions), 'the destination was not printed: '+(detected.stdout||''));
+    check(/@DrewskiReplayMod/.test(detected.stdout||''), 'the mod preset line was not printed');
+    const absent = path.join(scratch,'absent-missions');
+    const missing = run(tool,['install-replay',pbo,'--missions',absent,'--node',whichNode()]);
+    check(missing.status===3, 'a missing --missions exited '+missing.status+', expected 3');
+    check((missing.stderr||'').includes(absent), 'the missing --missions path is not named: '+missing.stderr);
+    console.log('PASS: install-replay detects the missions folder and reports a missing override.');
+}
+
+// The finished form of the shared fixture: the recorder closes a round with a
+// BAR1 end row and the health row, and the RPT doubles the inner quotes.
+function finishedFixture() {
+    return fixture(false)
+        + '19:59:10 "BAR1|[169,[""end"",16394,0]]"\n'
+        + '19:59:10 "BELLUM_RECORDER_HEALTH|END|loss=[]"\n';
+}
+
+function selection(tool, scratch) {
+    const logs = path.join(scratch,'logs');
+    fs.mkdirSync(logs,{recursive:true});
+    fs.writeFileSync(path.join(logs,'finished.rpt'),finishedFixture());
+    fs.writeFileSync(path.join(logs,'unfinished.log'),fixture(false));
+    const now = Date.now()/1000;
+    fs.utimesSync(path.join(logs,'unfinished.log'),now,now);
+    fs.utimesSync(path.join(logs,'finished.rpt'),now-600,now-600);
+    // The folder case must skip the newer unfinished log and convert the older
+    // finished one. Without a game install the tool stops at the locator.
+    const chosen = run(tool,['convert',logs,'--out',path.join(scratch,'chosen'),'--session','1']);
+    const chosenText = (chosen.stdout||'')+(chosen.stderr||'');
+    if (chosen.status===3 && /Choose your installed Arma 3 game folder/.test(chosenText)) {
+        console.log('SKIP: no Arma 3 install was found, so folder selection did not convert.');
+    } else {
+        check(chosen.status===0, 'convert from a folder exited '+chosen.status+': '+chosenText.slice(-400));
+        if (chosen.status===0) {
+            const written = fs.readdirSync(path.join(scratch,'chosen')).filter(name=>name.endsWith('.pbo'));
+            check(written.length===1, 'folder selection wrote '+written.length+' replay PBOs');
+            console.log('PASS: folder selection converted the finished log and skipped the newer unfinished one.');
+        }
+    }
+    const staged = run(tool,['convert',path.join(logs,'unfinished.log'),'--out',path.join(scratch,'staged'),'--session','2']);
+    const stagedText = (staged.stdout||'')+(staged.stderr||'');
+    if (staged.status===3 && /Choose your installed Arma 3 game folder/.test(stagedText)) {
+        console.log('SKIP: no Arma 3 install was found, so the .log staging path did not convert.');
+    } else {
+        check(staged.status===0, 'a .log input exited '+staged.status+': '+stagedText.slice(-400));
+        check(/Staged .*unfinished\.log as .*recording\.rpt/.test(staged.stdout||''),
+            'a .log input was not staged: '+stagedText.slice(-400));
+        check(fs.readdirSync(logs).filter(name=>name.endsWith('.rpt')).length===1,
+            'the staged .rpt copy was left beside the log');
+        console.log('PASS: a .log input is staged as a .rpt and the staged name is printed.');
+    }
+    // No finished log: one line names the newest three candidates and what each
+    // one is missing.
+    const unfinished = path.join(scratch,'unfinished');
+    fs.mkdirSync(unfinished,{recursive:true});
+    ['a.log','b.rpt','c.txt','d.log'].forEach((name,index)=>{
+        fs.writeFileSync(path.join(unfinished,name),'BAR1|[0,["session",2]]\n');
+        const stamp = now-index*60;
+        fs.utimesSync(path.join(unfinished,name),stamp,stamp);
+    });
+    const none = run(tool,['convert',unfinished,'--out',path.join(scratch,'none')]);
+    check(none.status===3, 'an unfinished folder exited '+none.status+', expected 3');
+    const line = (none.stderr||'').trim();
+    check(line.indexOf('\n')<0, 'the selection failure is more than one line: '+line);
+    check(/a\.log/.test(line) && /b\.rpt/.test(line) && /c\.txt/.test(line) && !/d\.log/.test(line),
+        'the newest three candidates are not named: '+line);
+    check(/end row/.test(line), 'the missing marker is not named: '+line);
+    console.log('PASS: an unfinished folder fails with one line naming the newest three candidates.');
+}
+
+// record installs the payload, packs the mission and refuses a customized
+// recorder file, all without PowerShell.
+function record(tool, scratch) {
+    const area = path.join(scratch,'record');
+    const mission = path.join(area,'RecorderSmoke.VR');
+    fs.mkdirSync(area,{recursive:true});
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
+    const result = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const text = (result.stdout||'')+(result.stderr||'');
+    check(result.status===0, 'record exited '+result.status+': '+text.slice(-400));
+    const pbo = path.join(area,'dist','RecorderSmoke.VR.pbo');
+    check(fs.existsSync(pbo), 'record wrote no mission PBO');
+    if (fs.existsSync(pbo)) {
+        const members = openPbo(pbo).map(entry=>entry.name);
+        check(members.includes('bellum\\init.sqf'), 'the packed mission has no recorder payload');
+        check(members.includes('init.sqf'), 'the packed mission has no init.sqf');
+    }
+    const init = fs.readFileSync(path.join(mission,'init.sqf'),'utf8');
+    check(init.startsWith('// Drewski Replay Mod\n[] execVM "bellum\\init.sqf";\n'),
+        'record did not add the startup hook: '+init.slice(0,80));
+    const backups = path.join(area,'.drewski-replay-backups','RecorderSmoke.VR');
+    check(fs.existsSync(backups) && fs.readdirSync(backups).length===1, 'record wrote no backup folder');
+    const again = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    check(again.status===0, 'a second record exited '+again.status);
+    check(/Recorder is already installed/.test(again.stdout||''),
+        'a second record reinstalled the payload: '+(again.stdout||'').slice(-300));
+    fs.appendFileSync(path.join(mission,'bellum','wire.sqf'),'// local edit\n');
+    const refused = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    check(refused.status===4, 'a customized recorder file exited '+refused.status+', expected 4');
+    check(/customized bellum\\wire\.sqf/.test(refused.stderr||''),
+        'the customized file is not named: '+refused.stderr);
+    console.log('PASS: record installs the payload, packs the mission, is idempotent and refuses a customized file.');
+}
+
 
 function whichNode() {
     return process.execPath;

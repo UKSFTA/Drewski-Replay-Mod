@@ -8,7 +8,8 @@ namespace Bellum.Cli {
         public static int Run(string mode,string input,string destination,string node) {
             string source=Path.GetFullPath(input);
             string target=Path.GetFullPath(destination);
-            if (mode=="prepare" ? !Directory.Exists(source) : !File.Exists(source))
+            bool folder=mode=="prepare" || mode=="record";
+            if (folder ? !Directory.Exists(source) : !File.Exists(source))
                 throw new CliException(CliException.NotFound,"Not found: "+source);
             string executable=HostTools.Node(node);
             string script=HostTools.Scripts("mission-files.cjs");

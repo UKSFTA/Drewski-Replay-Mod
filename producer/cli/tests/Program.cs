@@ -26,6 +26,14 @@ namespace Bellum.Cli.Tests {
                 Case("a server install beside the tool resolves",delegate { FindBesideTool(area); });
                 Case("a Steam library resolves through libraryfolders.vdf",delegate { FindSteamLibrary(area); });
                 Case("no install reports the probe and the routes",delegate { FindNothing(area); });
+                Case("missions find a Proton prefix folder",delegate { MissionsProton(area); });
+                Case("missions find a second Proton user",delegate { MissionsUser(area); });
+                Case("missions override resolves and reports a miss",delegate { MissionsOverride(area); });
+                Case("no missions folder names both candidates",delegate { MissionsMissing(area); });
+                Case("selection takes the newest finished log",delegate { SelectionNewest(area); });
+                Case("selection accepts a .log file",delegate { SelectionLog(area); });
+                Case("selection names the newest three candidates",delegate { SelectionMissing(area); });
+                Case("selection ignores a compressed or packed newest file",delegate { SelectionIgnored(area); });
             } finally {
                 string full=Path.GetFullPath(area);
                 string parent=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
@@ -150,6 +158,124 @@ namespace Bellum.Cli.Tests {
                     Check(error.Message.IndexOf("Addons/anims_f_data.pbo",StringComparison.Ordinal)>=0,"probe not named: "+error.Message);
                 }
             });
+        }
+
+        static void MissionsProton(string area) {
+            string library="library";
+            string expected=Path.Combine(area,library,"steamapps","compatdata","107410","pfx","drive_c","users","steamuser","Documents","Arma 3","missions");
+            Directory.CreateDirectory(expected);
+            string shared=Path.Combine(area,library);
+            string candidate=Path.Combine(shared,Missions.ProtonRelative.Replace('/',Path.DirectorySeparatorChar));
+            string resolved=Missions.Resolve(candidate);
+            Check(resolved!=null && Same(resolved,expected),"lower-case missions folder not resolved: "+resolved);
+            Check(Missions.Candidates(new string[]{shared}).Contains(candidate),"the Proton candidate is missing");
+        }
+
+        static void MissionsUser(string area) {
+            string shared=Path.Combine(area,"library-users");
+            string expected=Path.Combine(shared,"steamapps","compatdata","107410","pfx","drive_c","users","player","Documents","Arma 3","Missions");
+            Directory.CreateDirectory(expected);
+            foreach (string candidate in Missions.Candidates(new string[]{shared})) {
+                string resolved=Missions.Resolve(candidate);
+                if (resolved!=null && Same(resolved,expected)) return;
+            }
+            throw new InvalidOperationException("a second Proton user was not found");
+        }
+
+        static void MissionsOverride(string area) {
+            string chosen=Path.Combine(area,"chosen");
+            Directory.CreateDirectory(chosen);
+            Check(Same(Missions.Find(chosen,new string[0]),Path.GetFullPath(chosen)),"the override was lost");
+            string absent=Path.Combine(area,"absent");
+            try {
+                Missions.Find(absent,new string[0]);
+                throw new InvalidOperationException("accepted a missing override");
+            } catch (CliException error) {
+                Check(error.Code==CliException.NotFound,"wrong exit code "+error.Code.ToString());
+                Check(error.Message.IndexOf(absent,StringComparison.Ordinal)>=0,"the missing path is not named: "+error.Message);
+            }
+        }
+
+        static void MissionsMissing(string area) {
+            try {
+                string found=Missions.Find(null,new string[]{Path.Combine(area,"no-steam")});
+                // A host that already has a missions folder legitimately finds it.
+                Check(Directory.Exists(found),"returned a folder that does not exist: "+found);
+            } catch (CliException error) {
+                Check(error.Code==CliException.NotFound,"wrong exit code "+error.Code.ToString());
+                Check(error.Message.IndexOf("--missions",StringComparison.Ordinal)>=0,"the override flag is not named: "+error.Message);
+                Check(error.Message.IndexOf("Documents",StringComparison.Ordinal)>=0,"the Windows candidate is not named: "+error.Message);
+                Check(error.Message.IndexOf("compatdata",StringComparison.Ordinal)>=0,"the Proton candidate is not named: "+error.Message);
+            }
+        }
+
+        static void SelectionNewest(string area) {
+            string logs=Path.Combine(area,"logs");
+            Directory.CreateDirectory(logs);
+            Write(logs,"finished.rpt",Rows(true,true));
+            Write(logs,"unfinished.log",Rows(false,true));
+            Age(logs,"finished.rpt",TimeSpan.FromMinutes(10));
+            Check(Same(Selection.Resolve(logs),Path.Combine(logs,"finished.rpt")),"the newest finished log was not chosen");
+            Check(Same(Selection.Resolve(Path.Combine(logs,"unfinished.log")),Path.Combine(logs,"unfinished.log")),"a direct file was rejected");
+        }
+
+        static void SelectionLog(string area) {
+            string logs=Path.Combine(area,"log-folder");
+            Directory.CreateDirectory(logs);
+            Write(logs,"capture.log",Rows(true,true));
+            Check(Same(Selection.Resolve(logs),Path.Combine(logs,"capture.log")),"a .log capture was not chosen");
+        }
+
+        static void SelectionMissing(string area) {
+            string logs=Path.Combine(area,"unfinished");
+            Directory.CreateDirectory(logs);
+            Write(logs,"a.log",Rows(false,false));
+            Write(logs,"b.rpt",Rows(true,false));
+            Write(logs,"c.txt",Rows(false,true));
+            Write(logs,"d.log",Rows(false,false));
+            Age(logs,"a.log",TimeSpan.FromMinutes(1));
+            Age(logs,"b.rpt",TimeSpan.FromMinutes(2));
+            Age(logs,"c.txt",TimeSpan.FromMinutes(3));
+            Age(logs,"d.log",TimeSpan.FromMinutes(4));
+            try {
+                Selection.Resolve(logs);
+                throw new InvalidOperationException("chose an unfinished log");
+            } catch (CliException error) {
+                Check(error.Code==CliException.NotFound,"wrong exit code "+error.Code.ToString());
+                Check(error.Message.IndexOf('\n')<0,"the failure is more than one line: "+error.Message);
+                Check(error.Message.IndexOf("a.log",StringComparison.Ordinal)>=0 && error.Message.IndexOf("b.rpt",StringComparison.Ordinal)>=0 && error.Message.IndexOf("c.txt",StringComparison.Ordinal)>=0,"the newest three are not named: "+error.Message);
+                Check(error.Message.IndexOf("d.log",StringComparison.Ordinal)<0,"a fourth candidate was named: "+error.Message);
+                Check(error.Message.IndexOf("no end row",StringComparison.Ordinal)>=0,"the missing marker is not named: "+error.Message);
+            }
+        }
+
+        static void SelectionIgnored(string area) {
+            string logs=Path.Combine(area,"packed");
+            Directory.CreateDirectory(logs);
+            Write(logs,"older.rpt",Rows(true,true));
+            File.WriteAllBytes(Path.Combine(logs,"newest.aar.gz"),new byte[]{31,139,8,0});
+            Age(logs,"older.rpt",TimeSpan.FromMinutes(5));
+            Check(Same(Selection.Resolve(logs),Path.Combine(logs,"older.rpt")),"a packed file was chosen");
+        }
+
+        static string Rows(bool end,bool health) {
+            string text="BAR1|[0,[\"session\",2]]\n";
+            if (end) text+="19:59:10 \"BAR1|[169,[\"\"end\"\",16394,0]]\"\n";
+            if (health) text+="19:59:10 \"BELLUM_RECORDER_HEALTH|END|loss=[]\"\n";
+            return text;
+        }
+
+        static void Write(string directory,string name,string text) {
+            File.WriteAllText(Path.Combine(directory,name),text);
+        }
+
+        static void Age(string directory,string name,TimeSpan before) {
+            File.SetLastWriteTimeUtc(Path.Combine(directory,name),DateTime.UtcNow.Subtract(before));
+        }
+
+        static bool Same(string left,string right) {
+            return String.Equals(Path.GetFullPath(left),Path.GetFullPath(right),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
         }
 
         // A host that sets ARMA3_PATH must not change the result of a route test.
