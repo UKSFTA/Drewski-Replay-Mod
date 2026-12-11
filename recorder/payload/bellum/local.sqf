@@ -1,5 +1,7 @@
 call compile preprocessFileLineNumbers "bellum\grenades.sqf";
 BAR_localQueue = []; BAR_traces = []; BAR_shotId = 0; BAR_localDropped = 0;
+// Projectiles the engine created, held until the fired path has had its turn.
+BAR_createdPending = []; BAR_createdSeen = 0; BAR_createdRejects = 0; BAR_createdDuplicates = 0;
 BAR_fnc_localPush = {
     if (!(missionNamespace getVariable ["BAR_accepting",true])) exitWith {};
     if (!isServer && {[_this select 0,[_this select 1]] call BAR_fnc_txPush}) exitWith {};
@@ -80,8 +82,12 @@ BAR_fnc_projectileEnd = {
     [_a select 0, [if (_exploded) then {"x"} else {"e"}, call BAR_fnc_ms, _a select 1, _a select 2] +
         (_a select 5) + [_a select 3, if (_exploded) then {_a select 4} else {_reason}]] call BAR_fnc_localPush;
 };
+// A created projectile has no weapon behind it, so parameter 8 overrides the
+// gunner and parameter 9 carries the [ms, pos, velocity] sample taken when the
+// engine reported the projectile.
 BAR_fnc_fired = {
-    params ["_unit", "_weapon", "_muzzle", "_mode", "_ammo", "_mag", "_projectile"];
+    params ["_unit", "_weapon", "_muzzle", "_mode", "_ammo", "_mag", "_projectile",
+        ["_gunner", objNull], ["_sample", []]];
     if (isNull _projectile) exitWith {};
     private _carrier=_unit;
     private _mounted=false;
@@ -91,7 +97,6 @@ BAR_fnc_fired = {
             _mounted=_weapon in (_vehicle weaponsTurret (_vehicle unitTurret _unit));
         };
     } else {
-        private _gunner=_this param [7,objNull];
         if (!isNull _gunner) then {_carrier=_gunner};
         _mounted=true;
     };
@@ -106,9 +111,11 @@ BAR_fnc_fired = {
     private _t = call BAR_fnc_ms;
     private _pos = _projectile call BAR_fnc_pos;
     private _vel = (velocity _projectile) apply {round (_x * 10)};
+    if (count _sample == 3) then {_t = _sample select 0; _pos = _sample select 1; _vel = _sample select 2;};
     private _shot=["s", _t, _id, _sid] + _pos + _vel;
     // Pack two ASCII characters per small integer. Cache the suffix for automatic fire.
-    private _items=if (_mounted) then {[]} else {_unit weaponAccessories _weapon};
+    // A created projectile has no weapon, so there is no accessory state to read.
+    private _items=if (_mounted || {_weapon == ""}) then {[]} else {_unit weaponAccessories _weapon};
     private _identity=[_weapon,if (_muzzle==_weapon) then {""} else {_muzzle},_mode,_mag,if ((_items param [0,""])=="") then {"0"} else {"1"}];
     private _cache=_unit getVariable ["BAR_lastFxIdentity",[]];
     if (_cache isEqualTo [] || {!((_cache select 0) isEqualTo _identity)} || {(_cache select 1)!=_mounted}) then {
@@ -154,6 +161,31 @@ BAR_fnc_fired = {
 // eight points per 50 ms tick by default; events capture intervening contacts.
 BAR_traceCursor = 0; BAR_lastTraceTick = -1;
 addMissionEventHandler ["EachFrame", {
+    // Claim a created projectile only after the fired path has had its turn, so
+    // a shot that "Fired"/"FiredMan" also reports keeps its weapon identity.
+    if (count BAR_createdPending > 0) then {
+        private _keep = [];
+        {
+            // The engine and ACE set shot parents just after creation, so the
+            // shooter is resolved here, not in the event handler.
+            _x params ["_at", "_p", "_sample"];
+            if (!isNull _p) then {
+                if (_p getVariable ["BAR_shotCaptured", false]) then {
+                    BAR_createdDuplicates = BAR_createdDuplicates + 1;
+                } else {
+                    if (diag_tickTime - _at < 0.15) then {_keep pushBack _x;} else {
+                        private _unit = (getShotParents _p) param [1, objNull];
+                        if (isNull _unit || {(_unit getVariable ["BAR_id", -1]) < 0}) then {
+                            BAR_createdRejects = BAR_createdRejects + 1;
+                        } else {
+                            [_unit, "", "", "", typeOf _p, "", _p, objNull, _sample] call BAR_fnc_fired;
+                        };
+                    };
+                };
+            };
+        } forEach BAR_createdPending;
+        BAR_createdPending = _keep;
+    };
     if (diag_tickTime - BAR_lastTraceTick < BAR_traceInterval) exitWith {};
     BAR_lastTraceTick = diag_tickTime;
     BAR_traces = BAR_traces select {
@@ -207,11 +239,31 @@ BAR_fnc_hook = {
 // EntityCreated passes the created object directly (not an argument array).
 addMissionEventHandler ["EntityCreated", { _this call BAR_fnc_hook; }];
 
-// Engine gap: "FiredMan"/"Fired" do not fire for ACE advanced throwing, and no
-// mission event reports a thrown projectile, so these two mod callbacks are the
-// only route. Without them ACE grenade throws vanish from the capture.
+// ProjectileCreated reports every projectile the engine creates, including one
+// made by script with no weapon behind it. A projectile with no shooter, or a
+// shooter with no recorder identity, is counted and skipped. The handler sits on
+// every machine and acts only where the projectile is local: the creating one.
+if (BAR_recordShots && {isNil "BAR_projectileCreatedEH"}) then {
+    BAR_projectileCreatedEH = true;
+    addMissionEventHandler ["ProjectileCreated", {
+        params ["_projectile"];
+        if (isNull _projectile || {!local _projectile} || {!BAR_accepting}) exitWith {};
+        BAR_createdSeen = BAR_createdSeen + 1;
+        if (_projectile getVariable ["BAR_shotCaptured", false]) exitWith {
+            BAR_createdDuplicates = BAR_createdDuplicates + 1;
+        };
+        if (count BAR_createdPending >= 2048) exitWith {BAR_createdRejects = BAR_createdRejects + 1;};
+        BAR_createdPending pushBack [diag_tickTime, _projectile,
+            [call BAR_fnc_ms, _projectile call BAR_fnc_pos, (velocity _projectile) apply {round (_x * 10)}]];
+    }];
+};
+
+// ACE advanced throwing makes its throwable with createVehicle and launches it
+// with setVelocity, so "FiredMan"/"Fired" never run for it. ProjectileCreated
+// above reports that projectile on its own; these two callbacks remain for
+// engines before 2.10 and run only where CBA and the ACE throw function exist.
 // Pair ACE's preparation and release callbacks once on the owning machine.
-if (BAR_recordShots && {!isNil "CBA_fnc_addEventHandler"}) then {
+if (BAR_recordShots && {!isNil "CBA_fnc_addEventHandler"} && {!isNil "ace_advanced_throwing_fnc_throw"}) then {
     ["ace_advanced_throwing_throwFiredXEH", {
         if (count _this<7) exitWith {};
         private _obj=_this select 6;
