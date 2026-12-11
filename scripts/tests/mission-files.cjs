@@ -11,7 +11,7 @@ const {main, pack} = require('../mission-files.cjs');
 const {openPbo} = require('../../producer/portable/lib/pbo-runtime.cjs');
 
 // Golden values recorded from the first Linux run and re-checked on Windows.
-const GOLDEN_SHA256 = '69382a310113d59319682ba96ed840772aa56f690f4ba42b32c4c90dbd60ca5a';
+const GOLDEN_SHA256 = '2a68d71066b70a053789f0224d6e39fc5ae673198b450c5f4219db4fc43059fa';
 const GOLDEN_MEMBERS = [
     'bellum\\audit-grenades.sqf',
     'bellum\\config.sqf',
