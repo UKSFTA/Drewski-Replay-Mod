@@ -186,6 +186,7 @@ function suite(tool, cliExtra, scratch, required) {
     }
     installReplay(tool, replayPbo || syntheticReplay(scratch), scratch);
     installReplayDetected(tool, replayPbo || syntheticReplay(scratch), scratch);
+    surface(tool, scratch);
     selection(tool, scratch);
     record(tool, scratch);
     recordPbo(tool, scratch);
@@ -275,6 +276,39 @@ function installReplayDetected(tool, pbo, scratch) {
     console.log('PASS: install-replay detects the missions folder and reports a missing override.');
 }
 
+// The command surface: help verbs, the replay verb, the old name and the
+// destination rules. Every case reads stdout and stderr only, so it needs no
+// Arma 3 install.
+function surface(tool, scratch) {
+    for (const verb of ['help','--help']) {
+        const helped = run(tool,[verb]);
+        const text = (helped.stdout||'')+(helped.stderr||'');
+        check(helped.status===0, verb+' exited '+helped.status+', expected 0');
+        check(/Workflow:/.test(text) && /Advanced:/.test(text), verb+' printed no grouped usage: '+text.slice(0,200));
+        for (const name of ['record','convert','replay','decode','prepare','--version'])
+            check(text.includes(name), verb+' printed no '+name+' line');
+    }
+    console.log('PASS: help and --help print the grouped usage with exit 0.');
+    const pbo = syntheticReplay(scratch);
+    const legacy = run(tool,['install-replay',pbo,path.join(scratch,'replay-alias'),'--node',whichNode()]);
+    const legacyText = (legacy.stdout||'')+(legacy.stderr||'');
+    check(legacy.status===0, 'install-replay exited '+legacy.status+': '+legacyText.slice(-400));
+    check((legacy.stdout||'').split('\n')[0]==='install-replay is now replay.', 'install-replay printed no alias line: '+(legacy.stdout||'').slice(0,160));
+    check(fs.existsSync(path.join(scratch,'replay-alias',path.basename(pbo))), 'install-replay copied nothing');
+    const fresh = path.join(scratch,'replay-new','nested');
+    check(!fs.existsSync(fresh), 'the replay destination already exists');
+    const created = run(tool,['replay',pbo,fresh,'--node',whichNode()]);
+    check(created.status===0, 'replay exited '+created.status+': '+((created.stdout||'')+(created.stderr||'')).slice(-400));
+    check(fs.existsSync(path.join(fresh,path.basename(pbo))), 'replay did not create the destination folder');
+    check((created.stdout||'').includes(fresh), 'replay did not print the folder it used: '+(created.stdout||''));
+    const both = run(tool,['replay',pbo,fresh,'--missions',path.join(scratch,'missions','Arma 3','Missions')]);
+    const bothText = both.stderr||'';
+    check(both.status===2, 'two destinations exited '+both.status+', expected 2');
+    check(bothText.includes(fresh) && bothText.includes('--missions'), 'the two destinations are not both named: '+bothText);
+    check(/Quote a path that holds a space/.test(bothText), 'the quoting advice is missing: '+bothText);
+    console.log('PASS: replay creates the destination, prints it and names both destinations.');
+}
+
 // The finished form of the shared fixture: the recorder closes a round with a
 // BAR1 end row and the health row, and the RPT doubles the inner quotes.
 function finishedFixture() {
@@ -295,7 +329,7 @@ function selection(tool, scratch) {
     // finished one. Without a game install the tool stops at the locator.
     const chosen = run(tool,['convert',logs,'--out',path.join(scratch,'chosen'),'--session','1']);
     const chosenText = (chosen.stdout||'')+(chosen.stderr||'');
-    if (chosen.status===3 && /Choose your installed Arma 3 game folder/.test(chosenText)) {
+    if (chosen.status===3 && /Arma 3 game folder not found/.test(chosenText)) {
         console.log('SKIP: no Arma 3 install was found, so folder selection did not convert.');
     } else {
         check(chosen.status===0, 'convert from a folder exited '+chosen.status+': '+chosenText.slice(-400));
@@ -307,7 +341,7 @@ function selection(tool, scratch) {
     }
     const staged = run(tool,['convert',path.join(logs,'unfinished.log'),'--out',path.join(scratch,'staged'),'--session','2']);
     const stagedText = (staged.stdout||'')+(staged.stderr||'');
-    if (staged.status===3 && /Choose your installed Arma 3 game folder/.test(stagedText)) {
+    if (staged.status===3 && /Arma 3 game folder not found/.test(stagedText)) {
         console.log('SKIP: no Arma 3 install was found, so the .log staging path did not convert.');
     } else {
         check(staged.status===0, 'a .log input exited '+staged.status+': '+stagedText.slice(-400));
@@ -365,7 +399,7 @@ function record(tool, scratch) {
     fs.appendFileSync(path.join(mission,'bellum','wire.sqf'),'// local edit\n');
     const refused = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
     check(refused.status===4, 'a customized recorder file exited '+refused.status+', expected 4');
-    check(/customized bellum\\wire\.sqf/.test(refused.stderr||''),
+    check(/its own bellum\\wire\.sqf/.test(refused.stderr||''),
         'the customized file is not named: '+refused.stderr);
     console.log('PASS: record installs the payload, packs the mission, is idempotent and refuses a customized file.');
 }
@@ -399,8 +433,8 @@ function recordPbo(tool, scratch) {
     check(fs.existsSync(path.join(out,'.drewski-replay-backups','Packed.Altis')),
         'record of a packed mission wrote no backup tree beside the output');
     const lines = (result.stdout||'').split('\n');
-    const server = lines.findIndex(line=>line.startsWith('Server folder (mpmissions): '));
-    const client = lines.findIndex(line=>line.startsWith('Client scenarios folder (Missions): '));
+    const server = lines.findIndex(line=>line.startsWith('Server mission folder: '));
+    const client = lines.findIndex(line=>line.startsWith('Client mission folder: '));
     check(server>=0, 'the server destination was not printed: '+text.slice(0,200));
     check(client>server, 'the client destination was not printed after the server destination: '+text.slice(0,300));
 
