@@ -90,10 +90,12 @@ as it was. Add `--out <folder>` to pack into
 another folder, for example the server's `MPMissions`. After packing,
 `record` prints two destinations. The `Server mission file:` line names the
 packed mission to upload to `MPMissions`. The `Client missions folder:` line
-names the detected Arma 3 Missions folder. Add `--local` to copy the packed
+names the detected Arma 3 Missions folder. When the tool finds no such folder,
+the line says so and names the options. Add `--local` to copy the packed
 mission into that folder, and `--missions <folder>` to choose the folder
-yourself. Keep logging enabled on the server. The recorder writes to the server
-log.
+yourself. Use both options when the tool cannot detect the folder. The tool
+prints the `Backup:` path of the files it changed. Keep logging enabled on the
+server. The recorder writes to the server log.
 
 ### 3. Start the server with the log captured
 
@@ -125,9 +127,13 @@ A folder input picks the newest log that holds both end markers of a finished
 round. When no log finished a round, it accepts the newest log that a server
 stop or a crash cut off: that log holds a heartbeat row and recorded data within
 the fifteen seconds before it, and the converter marks the replay truncated and
-names the time it ends. The converter writes one replay PBO per round, and a
-`.pbo.json` receipt
-beside each one. Without `--out`, both go into `replays` beside the log. The
+names the time it ends. The converter prints `Output folder:` before it starts,
+then one `Exporting round <n>` line for each round. It writes one replay PBO per
+round, and a `.pbo.json` receipt beside each one. A cut-off log adds three fields
+to the receipt: `truncated: true`, `endedAtMs` and `reason: "no-end-marker"`. A
+complete log adds none of them. A cut-off log also prints a
+`SOURCE_QUALITY_WARNING Round <n>` line that names the time the log ends.
+Without `--out`, the replay and its receipt go into `replays` beside the log. The
 command above writes into `/srv/arma/logs/replays` and prints that path. If the
 tool cannot create the folder, it uses `./replays` and says so. Add
 `--out <folder>` to write somewhere else. The
@@ -175,6 +181,87 @@ the folder that `replay` prints:
 
 Enable `@DrewskiReplayMod` in the launcher with the match's mod preset. Then
 open **Singleplayer → Scenarios**. Proton playback has not been tested.
+
+### Replay settings
+
+Two variables control the load-time preparation. The viewer runs the preparation
+before the first playback frame.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `BRP_warmup` | `true` | Set it to `false` to skip the warm-up. The viewer keeps a value that the mission set first. It then logs `DREWSKI_WARMUP\|skipped=true`. |
+| `BRP_pageCacheCap` | `8388608` (8 MiB) | The byte cap for the page cache. The viewer sets this value itself in `replay\warmup.sqf`, before the first frame. A value in the mission has no effect. Above the cap the viewer reads each page on demand. |
+
+### Log lines
+
+The recorder and the viewer write lines that start with `DREWSKI_`. Read them in
+the log of the machine that ran the recorder, or the replay.
+
+The recorder writes these lines when a mission starts:
+
+| Line | Meaning |
+| --- | --- |
+| `DREWSKI_CAPTURE_CAPS\|v2\|game=<build>\|build=<build>\|tickMs=<n>\|writer=<native\|rpt>` | The recorder started. It names the game build, the capture tick in milliseconds and the writer. |
+| `DREWSKI_MISSION_OBJECTS\|captured=<n>` | The recorder took a snapshot of `<n>` static mission objects. |
+| `DREWSKI_HIDDEN_TERRAIN\|captured=<n>\|failed=<n>\|complete=<true\|false>\|tiles=<n>/<n>\|elapsedSeconds=<n>` | The hidden terrain survey ended. `complete=false` means the survey did not read every tile. |
+
+The viewer writes these lines when a replay runs. The first rows name a class or
+a model that the current mod set does not supply. The last rows report the load
+work and the effect cost.
+
+| Line | Meaning |
+| --- | --- |
+| `DREWSKI_FALLBACK\|class=<class>\|model=<model\|none>` | A class is missing. The viewer drew the recorded model, or a block when the model is also missing. It writes the line once per class. |
+| `DREWSKI_MISSION_OBJECTS\|missing=<class>\|<model>` | A static mission object could not be created. |
+| `DREWSKI_MISSION_OBJECTS\|restored=<n>/<n>` | The viewer restored `<n>` of the recorded static mission objects. |
+| `DREWSKI_HIDDEN_TERRAIN\|restored=<n>\|missing=<n>` | The viewer hid `<n>` recorded terrain objects and did not find `<n>`. |
+| `DREWSKI_CREW\|faction=<faction>\|none` | No crew class matched the faction, so the viewer draws no crew. It writes the line once per faction. |
+| `DREWSKI_MISSILES\|fallback=<ammo>` | A missile class has no model in the current mod set. |
+| `DREWSKI_MISSILES\|paths=<n>\|segments=<n>` | The viewer built its missile path table. It names the path count and the segment count. |
+| `DREWSKI_LAUNCHER_SMOKE\|missing=<class>` | The back-blast cloud class is absent, so the replay draws no launcher smoke. |
+| `DREWSKI_DUST\|no CfgDustEffectsCar or CfgDustEffectsTank` | The mod set has no dust configuration, so the replay draws no vehicle dust. |
+| `DREWSKI_WHIZZ\|sample=<sample>` | The viewer uses `<sample>` for the supersonic crack of a passing round. |
+| `DREWSKI_WHIZZ\|no sample in CfgAmmo BulletBase` | `CfgAmmo BulletBase` has no crack sample, so the replay plays none. |
+| `DREWSKI_POSEPACK\|probe-miss=<name>` | An animation that the pose pack expects is absent, so that pose falls back. |
+| `DREWSKI_BUILDING_STATES\|channels=<n>` | The viewer drives `<n>` building state tracks. |
+| `DREWSKI_PAGES\|cached=<true\|false>\|bytes=<n>\|pages=<n>\|ms=<n>` | The viewer read every page before playback. It names the cache state, the bytes held, the page count and the time. |
+| `DREWSKI_PAGES\|indexes=<n>\|retained=<true\|false>\|chunks=<n>\|ms=<n>` | The viewer prepared the chunk indexes. `retained=false` means it kept no index, because the page cache turned off. |
+| `DREWSKI_PAGES\|cached=false\|capBytes=<n>\|onDemand=true` | The pages passed the cap, so the viewer dropped the cache and reads each page on demand. |
+| `DREWSKI_PAGES\|chunk=<n>\|error=<text>` | One chunk index failed to prepare. Playback continues without it. |
+| `DREWSKI_WARMUP\|classes=<n>\|anims=<n>\|sounds=<n>\|particles=<n>\|ms=<n>` | The warm-up ended. It names the prepared object classes, animations, sounds and particle classes, and the time. |
+| `DREWSKI_WARMUP\|skipped=true` | `BRP_warmup` is false, so the viewer skipped the warm-up. |
+| `DREWSKI_WARMUP\|error=<text>` | The warm-up stopped on this error. Playback continues. |
+| `DREWSKI_EFFECT_BUDGET\|deferred=<n>\|queue=<n>` | Effect spawning is capped at two events per frame. `deferred` counts the events held back since the last line, and `queue` counts the events still waiting. The viewer writes the line at most once in five seconds. |
+
+#### Summarise a viewer log
+
+The viewer writes one timing line every five seconds. Run the analyser on the
+log of a playback session:
+
+```
+node validation/analyse-viewer-log.cjs <rpt>
+```
+
+The script prints a `Viewer log summary` block with these parts:
+
+| Part | Meaning |
+| --- | --- |
+| `timing samples`, `viewer samples`, `animation samples` | The count of each line type that the run wrote. |
+| `lines read`, `skipped` | The total line count, and the lines that did not parse. |
+| `peaks per phase (ms)` | The highest value and the 95th percentile of each phase. The phase names come from the timing line: `frame gap`, `total replay`, `event`, `actors` and `effects`. |
+| `lowest fps`, `highest fps` | The frame rate range of the run. |
+| `range m` | The lowest and highest camera view range, in metres. |
+| `pitch draw peak ms` | The highest value and the 95th percentile of the pitch drawing cost. |
+| `actors active` | The lowest and highest count of active actors. |
+| `DREWSKI lines` | The count of each `DREWSKI_` tag in the log, or `none`. |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The log holds timing lines, and the script printed the summary. |
+| `2` | The file is missing, or the script cannot read it. |
+| `3` | The log holds no timing lines, so the run did not reach playback. |
+
+The analyser needs Node.js. Give it the path to the `.rpt` file.
 
 ### If the Linux pipeline fails
 
@@ -270,6 +357,11 @@ Arma 3 under Proton keeps the game's Documents folder inside the Proton prefix. 
 1. In **Arma 3 Launcher → Mods**, select the clan’s **mod preset for that operation**. If the admin sent you a preset file, choose **Preset → Import**. If the mod preset is missing the viewer mod, [subscribe to Drewski Replay Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884). Enable it under **Mods**. Let Steam finish downloading before you launch.
 2. In your **Steam Library**, right-click **Arma 3 → Manage → Browse local files**. Open **Missions** in that folder (create it if needed) and copy the replay PBO directly into it. For example, an Altis replay might end up at `Arma 3\Missions\Replay.Altis.pbo`.
 3. Launch Arma 3 and open **Singleplayer → Scenarios**. Select the replay and click **Play**. Press **Tab** for replay menus and controls.
+
+A replay needs the mods from the recorded match. When a mod is missing, the
+class name appears in a `DREWSKI_FALLBACK` line in the log. The unit then draws
+as a block, because the class and its model are both absent. Enable the missing
+mod and open the replay again. See [Log lines](#log-lines).
 
 **Received a mission folder containing `mission.sqm`?** If you put that folder in your Arma profile’s `missions` folder under Documents, the game may show it only in the Eden Editor. From the main menu, choose **Editor**, select the mission’s terrain, then use **Scenario → Open** to load it. Choose **Play → Play in Singleplayer** to watch.
 

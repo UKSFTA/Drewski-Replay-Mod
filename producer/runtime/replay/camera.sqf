@@ -51,7 +51,7 @@ BRP_fnc_keyDown = {
             case 50: {call BRP_fnc_freeCamera;};
             case 35: {BRP_hud=!BRP_hud; if (!BRP_hud && {BRP_cursor}) then {closeDialog 0;}; call BRP_fnc_visibility;};
             case 15: {if (BRP_hud) then {if (BRP_cursor) then {closeDialog 0;} else {call BRP_fnc_openControls;};};};
-            case 57: {BRP_playing=!BRP_playing; call BRP_fnc_pausedState; hintSilent (if (BRP_playing) then {"Playing"} else {"Paused"});};
+            case 57: {[!BRP_playing,["Paused","Playing"] select (!BRP_playing)] call BRP_fnc_pause;};
             case 2: {BRP_wheelMode=1;}; case 3: {BRP_wheelMode=2;}; case 4: {BRP_wheelMode=3;}; case 5: {BRP_wheelMode=4;};
             case 33: {
                 if (DRC_mode!="free") then {call BRP_fnc_freeCamera};
