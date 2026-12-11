@@ -19,8 +19,8 @@ const root = path.resolve(__dirname, '..', '..', '..');
 
 const DEFAULT_GAME = '/ext/SteamLibrary/steamapps/common/Arma 3';
 const DEFAULT_FIXTURE = path.join(root, 'producer/sidecar/tests/fixtures/server.rpt');
-// Assertions in cases 6 to 8, the only ones that convert a log.
-const CONVERSION_CHECKS = 16;
+// Assertions in cases 8 to 12, the only ones that convert a log.
+const CONVERSION_CHECKS = 28;
 const END_ROW = '19:59:10 "BAR1|[169,[""end"",16394,0]]"';
 const HEALTH_END = '19:59:10 "BELLUM_RECORDER_HEALTH|END|loss=[[""shutdownPartial"",0]]"';
 
@@ -58,6 +58,23 @@ function stubTool(area) {
     fs.writeFileSync(file, '#!/usr/bin/env node\nprocess.exit(41);\n');
     fs.chmodSync(file, 0o755);
     return file;
+}
+
+// A log a SIGTERM stop leaves behind: one data row, one heartbeat, no end
+// marker. The converter counts the same data rows, so the pair decides the case.
+function cutOffRows(stamp, data) {
+    return '19:58:53 "BAR1|[1,[""entity",' + data + ',0,0,1,[],[],false]]"\n'
+        + '19:59:05 "BELLUM_RECORDER_HEALTH|' + stamp + '|queue=0|staged=0|loss=[]"\n';
+}
+// The recorded fixture cut at its closing markers, so it ends the way a stop
+// leaves a real log: a heartbeat with data behind it and no end marker.
+function cutOffFixture(source, destination) {
+    const keep = [];
+    for (const line of fs.readFileSync(source, 'utf8').split('\n')) {
+        if (/BAR1\|\[\d+,\[""end""/.test(line) || line.includes('BELLUM_RECORDER_HEALTH|END')) break;
+        keep.push(line);
+    }
+    fs.writeFileSync(destination, keep.join('\n') + '\n');
 }
 
 function main(argv) {
@@ -141,6 +158,33 @@ function main(argv) {
         fs.writeFileSync(source, 'old content');
         check(publish(source, destination) === 'identical', 'an identical file was not recognised');
 
+        // 6. A cut-off log is left alone while it is still being written.
+        const writingLog = path.join(area, 'writing/server.rpt');
+        const writingExports = path.join(area, 'writing-exports');
+        fs.mkdirSync(path.dirname(writingLog), {recursive:true});
+        fs.mkdirSync(writingExports, {recursive:true});
+        fs.writeFileSync(writingLog, cutOffRows(10784, 314));
+        const writing = watch(['--log', writingLog, '--stable-ms', '600000', '--exports', writingExports,
+            '--state', path.join(area, 'writing-state.json'), '--work', path.join(area, 'work'),
+            '--tool', stub, '--once']);
+        check(writing.status === 0, 'a cut-off log still being written exited ' + writing.status + ': ' + writing.stderr);
+        check(/waiting for stability/.test(writing.stdout), 'a cut-off log was read before it was stable: ' + writing.stdout);
+        check(pboCount(writingExports) === 0, 'a cut-off log still being written produced a PBO');
+
+        // 7. A heartbeat with no data in the fifteen seconds before it is no proof of an end.
+        const staleLog = path.join(area, 'stale/server.rpt');
+        const staleExports = path.join(area, 'stale-exports');
+        fs.mkdirSync(path.dirname(staleLog), {recursive:true});
+        fs.mkdirSync(staleExports, {recursive:true});
+        fs.writeFileSync(staleLog, cutOffRows(20000, 1000));
+        const stale = watch(['--log', staleLog, '--stable-ms', '0', '--exports', staleExports,
+            '--state', path.join(area, 'stale-state.json'), '--work', path.join(area, 'work'),
+            '--tool', stub, '--once']);
+        check(stale.status === 0, 'a stale-heartbeat log exited ' + stale.status + ': ' + stale.stderr);
+        check(/last heartbeat at 00:00:20 has no data in the 15 seconds before it/.test(stale.stdout),
+            'a stale heartbeat was not named with its reason: ' + stale.stdout);
+        check(pboCount(staleExports) === 0, 'a stale heartbeat produced a PBO');
+
         // 6 to 8 need a real recording and a client installation.
         const missing = [];
         const animationArchive = ['Addons', 'addons'].map(name=>path.join(options.game, name, 'anims_f_data.pbo'));
@@ -162,10 +206,11 @@ function main(argv) {
         const common = ['--exports', exportsDir, '--state', state, '--work', path.join(area, 'work'),
             '--game', options.game, '--tool', options.tool, '--once'];
 
-        // 6. A complete log publishes one PBO and one receipt.
+        // 8. A complete log publishes one PBO and one receipt.
         const first = watch(['--log', log, '--stable-ms', '0'].concat(common));
         check(first.status === 0, 'complete log exited ' + first.status + ': ' + first.stderr);
         check(/converted .*\(.*sha256 /.test(first.stdout), 'complete log did not log converted: ' + first.stdout);
+        check(!/cut off/.test(first.stdout), 'a finished log was named as cut off: ' + first.stdout);
         check(pboCount(exportsDir) === 1, 'expected one PBO, found ' + pboCount(exportsDir));
         check(count(exportsDir, '.pbo.json') === 1, 'expected one receipt');
         const saved = JSON.parse(fs.readFileSync(state, 'utf8'));
@@ -173,7 +218,7 @@ function main(argv) {
         check(entry && entry.offset === fs.statSync(log).size, 'the state did not record the log offset');
         check(entry && entry.published.length === 1, 'the state did not record the published hash');
 
-        // 7. A second run on the recorded offset skips the conversion by name.
+        // 9. A second run on the recorded offset skips the conversion by name.
         const pboName = fs.readdirSync(exportsDir).find(name=>name.endsWith('.pbo'));
         const publishedHash = digest(path.join(exportsDir, pboName));
         const second = watch(['--log', log, '--stable-ms', '0'].concat(common));
@@ -182,7 +227,7 @@ function main(argv) {
             'second run did not log the converted skip: ' + second.stdout);
         check(pboCount(exportsDir) === 1, 'second run changed the exports folder');
 
-        // 8. The same PBO at the destination is kept as it is.
+        // 10. The same PBO at the destination is kept as it is.
         const duplicateLog = path.join(area, 'duplicate/server.rpt');
         const duplicateExports = path.join(area, 'duplicate-exports');
         const duplicateState = path.join(area, 'duplicate-state.json');
@@ -204,6 +249,37 @@ function main(argv) {
             'the duplicate state did not record exactly the published hash');
         check(duplicateEntry && duplicateEntry.offset === fs.statSync(duplicateLog).size,
             'the duplicate state did not record the log offset');
+
+        // 11. A stable cut-off log converts from its heartbeat and is marked truncated.
+        const cutLog = path.join(area, 'cutoff/server.rpt');
+        const cutExports = path.join(area, 'cutoff-exports');
+        const cutState = path.join(area, 'cutoff-state.json');
+        fs.mkdirSync(path.dirname(cutLog), {recursive:true});
+        fs.mkdirSync(cutExports, {recursive:true});
+        cutOffFixture(options.fixture, cutLog);
+        const cutCommon = ['--exports', cutExports, '--state', cutState, '--work', path.join(area, 'work'),
+            '--game', options.game, '--tool', options.tool, '--once'];
+        const cutFirst = watch(['--log', cutLog, '--stable-ms', '0'].concat(cutCommon));
+        check(cutFirst.status === 0, 'cut-off log exited ' + cutFirst.status + ': ' + cutFirst.stderr);
+        check(/converted .*\(cut off at 00:00:10, .*sha256 /.test(cutFirst.stdout),
+            'the cut-off conversion did not name the decision: ' + cutFirst.stdout);
+        check(pboCount(cutExports) === 1, 'expected one PBO from a cut-off log, found ' + pboCount(cutExports));
+        const cutReceipts = fs.readdirSync(cutExports).filter(name=>name.endsWith('.pbo.json'))
+            .map(name=>JSON.parse(fs.readFileSync(path.join(cutExports, name), 'utf8')));
+        check(cutReceipts.length === 1, 'expected one cut-off receipt, found ' + cutReceipts.length);
+        const cutReceipt = cutReceipts[0] || {};
+        check(cutReceipt.truncated === true, 'the cut-off receipt is not marked truncated');
+        check(cutReceipt.reason === 'no-end-marker', 'the cut-off receipt reason is ' + cutReceipt.reason);
+        check(cutReceipt.endedAtMs === 10784, 'the cut-off receipt ended at ' + cutReceipt.endedAtMs);
+
+        // 12. A restart after a truncated conversion skips by the same rule.
+        const cutSaved = JSON.parse(fs.readFileSync(cutState, 'utf8')).logs[cutLog];
+        check(cutSaved && cutSaved.offset === fs.statSync(cutLog).size, 'the cut-off state did not record the log offset');
+        const cutSecond = watch(['--log', cutLog, '--stable-ms', '0'].concat(cutCommon));
+        check(cutSecond.status === 0, 'cut-off restart exited ' + cutSecond.status + ': ' + cutSecond.stderr);
+        check(/skipped already converted \(1 published\)/.test(cutSecond.stdout),
+            'the cut-off restart did not log the converted skip: ' + cutSecond.stdout);
+        check(pboCount(cutExports) === 1, 'the cut-off restart published a second PBO');
         return 0;
     } finally {
         if (path.dirname(area) !== path.resolve(os.tmpdir()) || !/^DrewskiSidecarTest-[\w-]+$/.test(path.basename(area))) throw new Error('Unexpected scratch path');
@@ -214,7 +290,7 @@ function main(argv) {
 try {
     const code = main(process.argv.slice(2));
     if (!failures && passed) {
-        console.log('PASS: ' + passed + ' sidecar checks, including the .rpt requirement and the duplicate guard'
+        console.log('PASS: ' + passed + ' sidecar checks, including the .rpt requirement, the cut-off path and the duplicate guard'
             + (skipped ? ', ' + skipped + ' conversion checks skipped' : '') + '.');
     }
     if (failures) {
