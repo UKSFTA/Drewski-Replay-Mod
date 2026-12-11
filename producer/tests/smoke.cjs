@@ -1,5 +1,5 @@
 'use strict';
-// Run on a producer PC with Windows PowerShell, Node 22+ and a local copy of Arma 3.
+// Run with Node 22+ and PowerShell 7 (pwsh) or Windows PowerShell, plus a local copy of Arma 3.
 // The fixture is generated from synthetic recorder rows. No live mission is required.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -10,6 +10,21 @@ const assert = require('node:assert/strict');
 const {parseData} = require('../bake/lib/sqf-data.cjs');
 const {openPbo,unpack,expandPage,sha} = require('../portable/lib/pbo-runtime.cjs');
 const {decodeNativePage} = require('../portable/lib/native-carrier.cjs');
+
+// Windows ships powershell.exe; other hosts install PowerShell 7 as pwsh. A host
+// that is installed and then fails must still fail the suite, so only a machine
+// with neither executable skips.
+function powerShellHost() {
+    for (const program of ['powershell.exe','pwsh'])
+        if (!spawnSync(program,['-NoProfile','-Command','exit 0'],{encoding:'utf8',windowsHide:true}).error) return program;
+    return null;
+}
+const host = powerShellHost();
+if (!host) {
+    console.log('SKIP: no PowerShell host is installed, so the producer smoke test cannot run on this machine.');
+    return;
+}
+console.log('PowerShell host: '+host+'.');
 const sharedPrefix = 'QA_'+'x'.repeat(45);
 
 const vehicleLayouts = [32,96,97,104,107,256].map(n=>[
@@ -46,7 +61,7 @@ function run(input,destination,number) {
     const args = ['-NoProfile','-ExecutionPolicy','Bypass','-File',path.join(__dirname,'..','Convert-Replay.ps1'),
         '-InputPath',input,'-OutputDirectory',destination,'-Session',String(number)];
     if (process.argv[2]) args.push('-GameDirectory',process.argv[2]);
-    return spawnSync('powershell.exe',args,{encoding:'utf8',windowsHide:true});
+    return spawnSync(host,args,{encoding:'utf8',windowsHide:true});
 }
 function page(entries,name) {
     const raw = unpack(entries.get(name));
