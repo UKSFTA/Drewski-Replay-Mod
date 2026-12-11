@@ -18,6 +18,7 @@ Run commands from the source root. Use a disposable mission and destination fold
 | Retail capture | `recorder/tests/RecorderSmoke.VR`; then `node recorder/tests/check-capture.cjs "<RPT>" "<decoded.aar.gz>"` | Compare expected actor state, equipment, vehicle state and writer output against the decoded log |
 | Retail playback | `viewer/tests/prepare-observed-replay.cjs` and `viewer/tests/observe.sqf` | Stage a converted VR fixture in a new test mission. Inspect its RPT for completed playback checks and failures |
 | In-game menus | `validation/replay-ui-probe.sqf` | Append to the client init of an isolated VR replay fixture with the actor and seat timings specified in the probe. Look for `DR_UI_DONE`, pass records and zero failure records |
+| Viewer log analysis | `node validation/analyse-viewer-log.cjs "<RPT>"`; then `node validation/tests/analyse-viewer-log.cjs` | Prints the sample counts, the peak and 95th percentile of the frame gap and each phase, the lowest fps, the range and the `DREWSKI_` line counts; exits 0 on a readable log, 2 on an unreadable file and 3 without timing lines; the test cases pass |
 
 Run the retail recording checks once with vanilla Arma and again with the supported server preset. Include a connected client when exercising ownership or network delivery. A local conversion test measures the producer; it cannot measure server frame time or multiplayer transfer.
 
