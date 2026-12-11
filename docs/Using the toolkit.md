@@ -9,6 +9,8 @@
 
 The recorder saves every file it changes in a sibling `.drewski-replay-backups` folder. A conflict in an existing recorder or remote-execution configuration appears in the job log. Keep the original mission and its backup while you resolve a conflict.
 
+The recorder needs Arma 3 2.10 or later. It captures a thrown or script-created projectile from the engine event `ProjectileCreated`, which arrived in 2.10. An older game build records no projectile that no weapon fired. The recorder does not depend on ACE or CBA, and it needs no other mod beside the mission's own content.
+
 ## Convert the recording
 
 In **Replay converter**, select the host's log. Windows clients and listen servers write RPTs to `%LOCALAPPDATA%\Arma 3`. For a dedicated server, look in the folder named by its `-profiles` launch parameter, or in the local application data of the server account.

@@ -184,13 +184,21 @@ open **Singleplayer → Scenarios**. Proton playback has not been tested.
 
 ### Replay settings
 
-Two variables control the load-time preparation. The viewer runs the preparation
-before the first playback frame.
+Four variables control the viewer. Three set the load-time preparation, which
+runs before the first playback frame. One controls the object pool.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `BRP_warmup` | `true` | Set it to `false` to skip the warm-up. The viewer keeps a value that the mission set first. It then logs `DREWSKI_WARMUP\|skipped=true`. |
 | `BRP_pageCacheCap` | `8388608` (8 MiB) | The byte cap for the page cache. The viewer sets this value itself in `replay\warmup.sqf`, before the first frame. A value in the mission has no effect. Above the cap the viewer reads each page on demand. |
+| `BRP_warmBudgetMs` | `10000` | The deadline for the class pass, in milliseconds. The viewer sets this value itself in `replay\warmup.sqf`. The class pass runs first and owns the whole budget. |
+| `BRP_warmAnims` | `false` | Set it to `true` to warm the animation clips. The pass is off because no per-clip cost was measurable, and the animation table loads at boot. |
+| `BRP_pool` | `true` | The viewer reuses an actor or a vehicle when a chunk unloads or a seek moves away. Set it to `false` to delete the object as before. |
+
+The pool holds 96 objects in total and 8 objects for each class. A reused object
+keeps its class and its event handlers. The viewer clears every variable it set
+before it parks the object, so the object starts as blank as a new one. A parked
+object sits off the map and does not render.
 
 ### Log lines
 
@@ -228,7 +236,9 @@ work and the effect cost.
 | `DREWSKI_PAGES\|indexes=<n>\|retained=<true\|false>\|chunks=<n>\|ms=<n>` | The viewer prepared the chunk indexes. `retained=false` means it kept no index, because the page cache turned off. |
 | `DREWSKI_PAGES\|cached=false\|capBytes=<n>\|onDemand=true` | The pages passed the cap, so the viewer dropped the cache and reads each page on demand. |
 | `DREWSKI_PAGES\|chunk=<n>\|error=<text>` | One chunk index failed to prepare. Playback continues without it. |
-| `DREWSKI_WARMUP\|classes=<n>\|anims=<n>\|sounds=<n>\|particles=<n>\|ms=<n>` | The warm-up ended. It names the prepared object classes, animations, sounds and particle classes, and the time. |
+| `DREWSKI_WARMUP\|classes=<n>\|anims=<n>\|sounds=<n>\|particles=<n>\|ms=<n>` | The warm-up ended. It names the prepared object classes, animations, sounds and particle classes, and the time. When the deadline stopped the class pass, the line adds `\|budget=hit\|unwarmed=<n>`, where `<n>` is the count the pass did not reach. |
+| `DREWSKI_WARMUP_UNWARMED\|classes=<class>,<class>` | The deadline stopped the class pass. The line names up to ten classes that stayed cold, separated by commas. |
+| `DREWSKI_POOL\|created=<n>\|reused=<n>\|released=<n>\|pooled=<n>` | The viewer wrote this line every 30 seconds during playback. It names the objects created, reused, released and held in the pool. The viewer writes no line while `BRP_pool` is `false`. |
 | `DREWSKI_WARMUP\|skipped=true` | `BRP_warmup` is false, so the viewer skipped the warm-up. |
 | `DREWSKI_WARMUP\|error=<text>` | The warm-up stopped on this error. Playback continues. |
 | `DREWSKI_EFFECT_BUDGET\|deferred=<n>\|queue=<n>` | Effect spawning is capped at two events per frame. `deferred` counts the events held back since the last line, and `queue` counts the events still waiting. The viewer writes the line at most once in five seconds. |

@@ -26,7 +26,7 @@ Before distributing, inspect both ZIP inventories. Keep recordings, generated mi
 
 ## Vehicle and recording regressions
 
-Run `node producer/tests/smoke.cjs` on a Windows converter machine to check all channel names and phases at widths 32, 96, 97, 104, 107 and 256.
+Run `node producer/tests/smoke.cjs` to check all channel names and phases at widths 32, 96, 97, 104, 107 and 256. The script runs on Windows PowerShell or PowerShell 7 (`pwsh`). It uses whichever host is installed and prints the name it used. It skips only when neither host exists.
 
 For multiplayer delivery, install the recorder into a disposable copy of `recorder/tests/VehicleDelivery.VR`. Start a private VR dedicated server with two local headless clients. Run with vanilla content and again with CBA and ACE. Keep logging enabled on all three machines. Wait for LAB_DONE in the server log and shut down the test instances before reading the logs.
 
