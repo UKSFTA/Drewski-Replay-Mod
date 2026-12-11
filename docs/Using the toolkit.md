@@ -102,7 +102,7 @@ The replay reads these keys. Press **Tab** when you need the mouse for the menus
 | **F9** or **F10** | Toggle bullet highlights or grenade arcs. |
 | **1** to **4**, then the wheel | Set the wheel to speed, field of view, acceleration or smoothing. |
 
-**Space** stops the replay clock. Every recorded player and vehicle holds its pose. In single player, pause freezes the whole scene.
+**Space** stops playback, and **Space** again releases it. In single player, the viewer sets the acceleration time to zero, so the whole world stops. Multiplayer cannot freeze the engine. There the viewer deletes the live effects and stops the sounds. The effects on screen before the pause do not return.
 
 ## Replay menus
 

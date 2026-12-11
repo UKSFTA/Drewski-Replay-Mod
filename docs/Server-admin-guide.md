@@ -182,6 +182,16 @@ the folder that `replay` prints:
 Enable `@DrewskiReplayMod` in the launcher with the match's mod preset. Then
 open **Singleplayer → Scenarios**. Proton playback has not been tested.
 
+### Replay settings
+
+Two variables control the load-time preparation. The viewer runs the preparation
+before the first playback frame.
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `BRP_warmup` | `true` | Set it to `false` to skip the warm-up. The viewer keeps a value that the mission set first. It then logs `DREWSKI_WARMUP\|skipped=true`. |
+| `BRP_pageCacheCap` | `8388608` (8 MiB) | The byte cap for the page cache. The viewer sets this value itself in `replay\warmup.sqf`, before the first frame. A value in the mission has no effect. Above the cap the viewer reads each page on demand. |
+
 ### Log lines
 
 The recorder and the viewer write lines that start with `DREWSKI_`. Read them in
@@ -195,8 +205,9 @@ The recorder writes these lines when a mission starts:
 | `DREWSKI_MISSION_OBJECTS\|captured=<n>` | The recorder took a snapshot of `<n>` static mission objects. |
 | `DREWSKI_HIDDEN_TERRAIN\|captured=<n>\|failed=<n>\|complete=<true\|false>\|tiles=<n>/<n>\|elapsedSeconds=<n>` | The hidden terrain survey ended. `complete=false` means the survey did not read every tile. |
 
-The viewer writes these lines when a replay runs. Each line names a class or a
-model that the current mod set does not supply.
+The viewer writes these lines when a replay runs. The first rows name a class or
+a model that the current mod set does not supply. The last rows report the load
+work and the effect cost.
 
 | Line | Meaning |
 | --- | --- |
@@ -213,6 +224,44 @@ model that the current mod set does not supply.
 | `DREWSKI_WHIZZ\|no sample in CfgAmmo BulletBase` | `CfgAmmo BulletBase` has no crack sample, so the replay plays none. |
 | `DREWSKI_POSEPACK\|probe-miss=<name>` | An animation that the pose pack expects is absent, so that pose falls back. |
 | `DREWSKI_BUILDING_STATES\|channels=<n>` | The viewer drives `<n>` building state tracks. |
+| `DREWSKI_PAGES\|cached=<true\|false>\|bytes=<n>\|pages=<n>\|ms=<n>` | The viewer read every page before playback. It names the cache state, the bytes held, the page count and the time. |
+| `DREWSKI_PAGES\|indexes=<n>\|retained=<true\|false>\|chunks=<n>\|ms=<n>` | The viewer prepared the chunk indexes. `retained=false` means it kept no index, because the page cache turned off. |
+| `DREWSKI_PAGES\|cached=false\|capBytes=<n>\|onDemand=true` | The pages passed the cap, so the viewer dropped the cache and reads each page on demand. |
+| `DREWSKI_PAGES\|chunk=<n>\|error=<text>` | One chunk index failed to prepare. Playback continues without it. |
+| `DREWSKI_WARMUP\|classes=<n>\|anims=<n>\|sounds=<n>\|particles=<n>\|ms=<n>` | The warm-up ended. It names the prepared object classes, animations, sounds and particle classes, and the time. |
+| `DREWSKI_WARMUP\|skipped=true` | `BRP_warmup` is false, so the viewer skipped the warm-up. |
+| `DREWSKI_WARMUP\|error=<text>` | The warm-up stopped on this error. Playback continues. |
+| `DREWSKI_EFFECT_BUDGET\|deferred=<n>\|queue=<n>` | Effect spawning is capped at two events per frame. `deferred` counts the events held back since the last line, and `queue` counts the events still waiting. The viewer writes the line at most once in five seconds. |
+
+#### Summarise a viewer log
+
+The viewer writes one timing line every five seconds. Run the analyser on the
+log of a playback session:
+
+```
+node validation/analyse-viewer-log.cjs <rpt>
+```
+
+The script prints a `Viewer log summary` block with these parts:
+
+| Part | Meaning |
+| --- | --- |
+| `timing samples`, `viewer samples`, `animation samples` | The count of each line type that the run wrote. |
+| `lines read`, `skipped` | The total line count, and the lines that did not parse. |
+| `peaks per phase (ms)` | The highest value and the 95th percentile of each phase. The phase names come from the timing line: `frame gap`, `total replay`, `event`, `actors` and `effects`. |
+| `lowest fps`, `highest fps` | The frame rate range of the run. |
+| `range m` | The lowest and highest camera view range, in metres. |
+| `pitch draw peak ms` | The highest value and the 95th percentile of the pitch drawing cost. |
+| `actors active` | The lowest and highest count of active actors. |
+| `DREWSKI lines` | The count of each `DREWSKI_` tag in the log, or `none`. |
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | The log holds timing lines, and the script printed the summary. |
+| `2` | The file is missing, or the script cannot read it. |
+| `3` | The log holds no timing lines, so the run did not reach playback. |
+
+The analyser needs Node.js. Give it the path to the `.rpt` file.
 
 ### If the Linux pipeline fails
 
