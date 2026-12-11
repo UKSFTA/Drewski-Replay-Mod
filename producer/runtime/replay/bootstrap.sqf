@@ -130,6 +130,7 @@ call compile preprocessFileLineNumbers "replay\missiles.sqf";
 call compile preprocessFileLineNumbers "replay\launcher-smoke.sqf";
 call compile preprocessFileLineNumbers "replay\whizz.sqf";
 call compile preprocessFileLineNumbers "replay\dust.sqf";
+call compile preprocessFileLineNumbers "replay\pause.sqf";
 call compile preprocessFileLineNumbers "replay\highlights.sqf";
 call compile preprocessFileLineNumbers "replay\studio-layout.sqf";
 call compile preprocessFileLineNumbers "replay\navigation.sqf";
@@ -211,7 +212,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             call BRP_fnc_effectFrame;
             call BRP_fnc_engineAudioFrame;
             BRP_profileEffects=(diag_tickTime-_fxStart)*1000;
-            if (BRP_playing && {BRP_time >= BRP_duration}) then {BRP_playing = false; call BRP_fnc_pausedState;};
+            if (BRP_playing && {BRP_time >= BRP_duration}) then {[false] call BRP_fnc_pause;};
         };
     };
     [_dt] call BRP_fnc_cameraFrame;

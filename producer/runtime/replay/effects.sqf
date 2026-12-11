@@ -228,6 +228,11 @@ BRP_fnc_effectFrame={
     call BRP_fnc_launcherSmokeFrame;
     call BRP_fnc_whizzFrame;
     call BRP_fnc_dustFrame;
+    // A paused multiplayer replay has no engine freeze. Effect models stay
+    // deleted until playback resumes; nothing is rebuilt from before the pause.
+    if (!BRP_playing && {isMultiplayer}) exitWith {
+        if (count BRP_fxObjects>0) then {{deleteVehicle _y;} forEach BRP_fxObjects; BRP_fxObjects=createHashMap;};
+    };
     // Object count is bounded independently of source projectile count.
     private _visible=createHashMap;
     {
