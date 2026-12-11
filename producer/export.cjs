@@ -77,11 +77,12 @@ function fallsFor(entries) {
     return [...cues].map(([id,rows])=>[id,rows.sort((a,b)=>a[0]-b[0])]);
 }
 
-function qualityWarnings(quality, messages) {
+function qualityWarnings(quality, messages, entities) {
     const warnings = [];
+    const total = Number(entities);
     if (!quality) warnings.push('source quality summary unavailable');
     else {
-        if (!quality.complete) warnings.push('missing clean end marker');
+        if (!quality.complete) warnings.push('missing clean end marker for ' + (Number.isFinite(total) ? total : 0) + ' entities: the log was captured before the round ended or the server stopped early, so take the log after BELLUM_RECORDER_HEALTH|END appears');
         for (const field of ['sequenceGaps','sequenceConflicts','sequencePrecisionPackets','serverDropped','ownerDropped','malformed']) {
             if (Number(quality[field])>0) warnings.push(field+'='+quality[field]);
         }
@@ -159,7 +160,7 @@ async function build(rawMission, source, destination, staging, session) {
     // A report is useful even when the selected destination only accepts PBOs; Arma ignores .json.
     fs.writeFileSync(reportPath, JSON.stringify(receipt,null,2) + '\n', {flag:'wx'});
     console.log('Verified ' + path.join(destination,filename) + ' (' + receipt.bytes.toLocaleString('en-US') + ' bytes)');
-    const warnings = qualityWarnings(report.sourceQuality, report.warnings);
+    const warnings = qualityWarnings(report.sourceQuality, report.warnings, report.entities);
     if (warnings.length) console.log('SOURCE_QUALITY_WARNING Round ' + session + ' - ' + warnings.join(', '));
     for (const warning of report.warnings || []) console.log('Recording note: ' + warning);
     return receipt;

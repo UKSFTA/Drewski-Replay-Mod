@@ -20,7 +20,9 @@ namespace Bellum.Cli {
         static readonly Regex Ignored=new Regex("(?ms)/\\*.*?\\*/|//[^\\r\\n]*|\"(?:[^\"]|\"\")*\"|'(?:[^']|'')*'");
         const string PolicyLine="Using the existing game/mod remote execution policy. A server that supplies its own allowlist must allow the recorder functions.";
 
-        public static int Run(string mission,string destination,string node) {
+        public static int Run(string mission,string destination,string node,string missions,bool local) {
+            string full=Path.GetFullPath(mission);
+            if (File.Exists(full) && IsPacked(full)) return RunPacked(full,destination,node,missions,local);
             // Resolve the packer first, so a missing Node.js fails before the
             // mission is changed.
             string executable=HostTools.Node(node);
@@ -28,7 +30,7 @@ namespace Bellum.Cli {
             string root=Root(mission);
             string payload=Extract();
             try {
-                Install(root,payload);
+                Install(root,payload,null);
             } finally {
                 Delete(payload);
             }
@@ -40,9 +42,135 @@ namespace Bellum.Cli {
             string pbo=Path.Combine(target,Path.GetFileName(root)+".pbo");
             if (!File.Exists(pbo))
                 throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission until the packer succeeds.");
-            Console.Out.WriteLine(pbo);
-            Console.Out.WriteLine("Upload "+Path.GetFileName(pbo)+" to the mpmissions folder on the server, and keep logging enabled: the recorder writes the capture to the server log.");
+            return Publish(pbo,missions,local);
+        }
+
+        // A packed mission is unpacked with the same reader that install-replay
+        // validates, so record can add the payload to a PBO without a second
+        // parser. mission.sqm is binarized and never read or rewritten.
+        static int RunPacked(string file,string destination,string node,string missions,bool local) {
+            string executable=HostTools.Node(node);
+            string script=HostTools.Scripts("mission-files.cjs");
+            string name=Path.GetFileNameWithoutExtension(file);
+            string target=destination==null || destination.Length==0
+                ? Path.Combine(Path.GetDirectoryName(file),"dist")
+                : Path.GetFullPath(destination);
+            string area=Path.Combine(Path.GetTempPath(),"DrewskiReplay-Packed-"+Guid.NewGuid().ToString("N"));
+            string root=Path.Combine(area,name);
+            string payload=null;
+            try {
+                Directory.CreateDirectory(area);
+                if (HostTools.Run(executable,new string[]{script,"expand",file,root})!=0)
+                    throw new CliException(CliException.Failure,"This file is not a readable mission PBO. Nothing was changed.");
+                if (!Directory.Exists(root) || Existing(root,"mission.sqm")==null)
+                    throw new CliException(CliException.Failure,"This mission PBO has no mission.sqm member. Pack the mission from its Eden source and try again.");
+                payload=Extract();
+                RefuseDifferent(root,payload);
+                string backupBase=Path.Combine(Path.Combine(target,".drewski-replay-backups"),name);
+                Install(root,payload,backupBase);
+                if (HostTools.Run(executable,new string[]{script,"record",root,target})!=0)
+                    throw new CliException(CliException.Failure,"The recorder is installed, but the mission was not packed. Fix the message above and run record again.");
+                string pbo=Path.Combine(target,name+".pbo");
+                if (!File.Exists(pbo))
+                    throw new CliException(CliException.Failure,"The packer wrote no "+pbo+". Do not upload the mission until the packer succeeds.");
+                return Publish(pbo,missions,local);
+            } finally {
+                if (payload!=null) Delete(payload);
+                DeleteArea(area);
+            }
+        }
+
+        // Content wins over the name: a PBO ends with a zero byte and the SHA-1
+        // of everything before it, so a file renamed away from .pbo still routes
+        // to the packed path.
+        static bool IsPacked(string file) {
+            if (file.EndsWith(".pbo",StringComparison.OrdinalIgnoreCase)) return true;
+            try {
+                using (FileStream stream=File.OpenRead(file)) {
+                    if (stream.Length<21) return false;
+                    stream.Seek(-21,SeekOrigin.End);
+                    var trailer=new byte[21];
+                    int read=0;
+                    while (read<trailer.Length) {
+                        int count=stream.Read(trailer,read,trailer.Length-read);
+                        if (count<=0) return false;
+                        read+=count;
+                    }
+                    if (trailer[0]!=0) return false;
+                    stream.Seek(0,SeekOrigin.Begin);
+                    using (SHA1 sha=SHA1.Create()) {
+                        var buffer=new byte[65536];
+                        long remaining=stream.Length-trailer.Length;
+                        while (remaining>0) {
+                            int count=stream.Read(buffer,0,(int)Math.Min(buffer.Length,remaining));
+                            if (count<=0) return false;
+                            sha.TransformBlock(buffer,0,count,null,0);
+                            remaining-=count;
+                        }
+                        sha.TransformFinalBlock(new byte[0],0,0);
+                        byte[] hash=sha.Hash;
+                        for (int i=0;i<20;i++) if (hash[i]!=trailer[i+1]) return false;
+                    }
+                    return true;
+                }
+            } catch (IOException) {
+                return false;
+            }
+        }
+
+        // A PBO that already carries recorder files from another build is
+        // refused, never merged.
+        static void RefuseDifferent(string root,string payload) {
+            Dictionary<string,List<string>> known=Known(payload);
+            string folder=Subdirectory(root,"bellum");
+            foreach (string file in Directory.GetFiles(Path.Combine(payload,"bellum"))) {
+                string name=Path.GetFileName(file);
+                string target=Target(folder,name);
+                if (!File.Exists(target)) continue;
+                string installed=Digest(File.ReadAllBytes(target));
+                if (String.Equals(installed,Digest(File.ReadAllBytes(file)),StringComparison.Ordinal)) continue;
+                if (Prior(known,name,installed)) continue;
+                throw new CliException(CliException.Failure,"This mission PBO already carries a different bellum payload: bellum\\"+name+". Unpack the mission, reconcile the recorder files, and pack it again.");
+            }
+        }
+
+        // Both destinations are printed. --local copies the packed mission into
+        // the client scenarios folder and prints that path.
+        static int Publish(string pbo,string missions,bool local) {
+            string full=Path.GetFullPath(pbo);
+            Console.Out.WriteLine("Server folder (mpmissions): "+full);
+            if (local) {
+                string client=Missions.Find(missions);
+                Console.Out.WriteLine("Client scenarios folder (Missions): "+client);
+                CopyLocal(full,client);
+            } else {
+                string client=null;
+                try { client=Missions.Find(missions); } catch (CliException) { client=null; }
+                Console.Out.WriteLine(client!=null
+                    ? "Client scenarios folder (Missions): "+client
+                    : "Client scenarios folder (Missions): not detected on this machine. Use --local with --missions <folder>, or copy the PBO there yourself.");
+            }
             return CliException.Success;
+        }
+
+        static void CopyLocal(string pbo,string missions) {
+            string dest=Path.Combine(missions,Path.GetFileName(pbo));
+            try {
+                File.Copy(pbo,dest,true);
+            } catch (Exception error) {
+                throw new CliException(CliException.Failure,"Cannot copy the mission to "+missions+". "+error.Message);
+            }
+            if (!String.Equals(Digest(File.ReadAllBytes(pbo)),Digest(File.ReadAllBytes(dest)),StringComparison.Ordinal))
+                throw new CliException(CliException.Failure,"The local copy differs from the packed mission: "+dest);
+            Console.Out.WriteLine("Copied to the client scenarios folder: "+dest);
+        }
+
+        static void DeleteArea(string area) {
+            string owned=Path.GetFullPath(area);
+            string temp=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+            if (String.Equals(Path.GetDirectoryName(owned),temp,StringComparison.Ordinal) &&
+                Regex.IsMatch(Path.GetFileName(owned),"^DrewskiReplay-Packed-[a-f0-9]{32}$"))
+                Directory.Delete(owned,true);
         }
 
         static string Root(string mission) {
@@ -96,9 +224,10 @@ namespace Bellum.Cli {
                 Directory.Delete(owned,true);
         }
 
-        static void Install(string root,string payload) {
+        static void Install(string root,string payload,string backupBase) {
             string parent=Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
-            string backupBase=Path.Combine(Path.Combine(parent,".drewski-replay-backups"),Path.GetFileName(root));
+            if (backupBase==null)
+                backupBase=Path.Combine(Path.Combine(parent,".drewski-replay-backups"),Path.GetFileName(root));
             Directory.CreateDirectory(backupBase);
             FileStream guard;
             try {
