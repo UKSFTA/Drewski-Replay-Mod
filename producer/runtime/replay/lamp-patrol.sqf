@@ -1,4 +1,11 @@
 private _rigs=[];
+// Patrol-lamp roof probes. Each row gives a known hull family, the model-space
+// forward offset and the lateral spacing. Unknown hulls measure the bounding box.
+BR89_lampOffsets = [
+    ["rhs_btr80a_vmf",1.65,0.85],
+    ["Van_02_base_F",1.1,0.48],
+    ["SUV_01_base_F",-0.1596,0.48]
+];
 private _nextScan=0;
 while {BRP_running} do {
  if (diag_tickTime>=_nextScan) then {
@@ -17,9 +24,20 @@ while {BRP_running} do {
     private _parts=[];
     private _lights=[];
     private _housings=[];
+    private _fit=BR89_lampOffsets select {_truck isKindOf (_x select 0)};
+    private _forward=0.45;
+    private _spacing=0.48;
+    if (count _fit>0) then {
+     _forward=(_fit select 0) select 1;
+     _spacing=(_fit select 0) select 2;
+    } else {
+     // Unknown hull: probe at half the front extent and half of the half-width.
+     private _box=boundingBoxReal [_truck,0];
+     _forward=((_box select 1) select 1)*0.5;
+     _spacing=(abs ((_box select 1) select 0))*0.5;
+    };
     {
      private _side=_x;
-     private _forward=if (_truck isKindOf "rhs_btr80a_vmf") then {1.65} else {if (_truck isKindOf "Van_02_base_F") then {1.1} else {if (_truck isKindOf "SUV_01_base_F") then {-0.1596} else {0.45}}};
      // Cast through the entire cab; the uppermost bounding point can be an antenna.
      private _start=_truck modelToWorldWorld [_side,_forward,6];
      private _end=_truck modelToWorldWorld [_side,_forward,-4];
@@ -66,7 +84,7 @@ while {BRP_running} do {
      _light setLightDayLight true;_parts pushBack _light;_lights pushBack [_light,if (_side<0) then {0} else {1}];
      };
      };
-    } forEach (if (_truck isKindOf "rhs_btr80a_vmf") then {[-0.85,0.85]} else {[-0.48,0.48]});
+    } forEach [-_spacing,_spacing];
     _rigs pushBack [_truck,_parts,_lights,-2,_housings,objNull];
    };
   } forEach _wanted;

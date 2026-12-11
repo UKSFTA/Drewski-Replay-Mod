@@ -189,6 +189,7 @@ function suite(tool, cliExtra, scratch, required) {
     surface(tool, scratch);
     selection(tool, scratch);
     truncation(tool, scratch);
+    folderTruncation(tool, scratch);
     record(tool, scratch);
     recordPbo(tool, scratch);
     defaults(tool, scratch);
@@ -618,6 +619,71 @@ function truncation(tool, scratch) {
     check(receipt.reason==='no-end-marker', 'the receipt reason is '+receipt.reason);
     check(receipt.sourceQuality && receipt.sourceQuality.truncated===true, 'the quality summary has no truncated flag');
     console.log('PASS: a truncated log converts and its receipt names the end time and the reason.');
+}
+
+// Folder selection must accept the log a server stop cut off, and say what each
+// candidate lacks when it cannot.
+function folderTruncation(tool, scratch) {
+    const cut = path.join(scratch,'folder-cut');
+    fs.mkdirSync(cut,{recursive:true});
+    fs.writeFileSync(path.join(cut,'cut.rpt'),truncatedFixture());
+    const single = run(tool,['convert',cut,'--out',path.join(scratch,'folder-cut-out'),'--session','2','--node',whichNode()]);
+    const singleText = (single.stdout||'')+(single.stderr||'');
+    if (single.status===3 && /Arma 3 game folder not found/.test(singleText)) {
+        console.log('SKIP: no Arma 3 install was found, so the truncated folder conversion did not run.');
+    } else {
+        check(single.status===0, 'a folder holding only a truncated log exited '+single.status+': '+singleText.slice(-400));
+        if (single.status===0) {
+            check(singleText.includes('The log ends at 00:00:02 without an end marker.'),
+                'the truncated folder conversion named no end time: '+singleText.slice(-300));
+            const receipts = fs.readdirSync(path.join(scratch,'folder-cut-out')).filter(name=>name.endsWith('.pbo.json'));
+            check(receipts.length===1, 'the truncated folder conversion wrote '+receipts.length+' receipts');
+            if (receipts.length===1) {
+                const receipt = JSON.parse(fs.readFileSync(path.join(scratch,'folder-cut-out',receipts[0]),'utf8'));
+                check(receipt.truncated===true, 'the folder receipt has no truncated flag');
+                check(receipt.endedAtMs===2000, 'the folder receipt endedAtMs is '+receipt.endedAtMs);
+            }
+        }
+    }
+    // A finished log wins over a newer log that a stop cut off.
+    const both = path.join(scratch,'folder-both');
+    fs.mkdirSync(both,{recursive:true});
+    fs.writeFileSync(path.join(both,'finished.rpt'),finishedFixture());
+    fs.writeFileSync(path.join(both,'cut.rpt'),truncatedFixture());
+    const now = Date.now()/1000;
+    fs.utimesSync(path.join(both,'finished.rpt'),now-600,now-600);
+    fs.utimesSync(path.join(both,'cut.rpt'),now,now);
+    const picked = run(tool,['convert',both,'--out',path.join(scratch,'folder-both-out'),'--session','2','--node',whichNode()]);
+    const pickedText = (picked.stdout||'')+(picked.stderr||'');
+    if (picked.status===3 && /Arma 3 game folder not found/.test(pickedText)) {
+        console.log('SKIP: no Arma 3 install was found, so folder preference did not run.');
+    } else {
+        check(picked.status===0, 'the mixed folder exited '+picked.status+': '+pickedText.slice(-400));
+        if (picked.status===0) {
+            const receipts = fs.readdirSync(path.join(scratch,'folder-both-out')).filter(name=>name.endsWith('.pbo.json'));
+            check(receipts.length===1, 'the mixed folder wrote '+receipts.length+' receipts');
+            if (receipts.length===1) {
+                const receipt = JSON.parse(fs.readFileSync(path.join(scratch,'folder-both-out',receipts[0]),'utf8'));
+                check(receipt.truncated===undefined, 'the newer truncated log won over the finished log');
+                check(receipt.sourceQuality && receipt.sourceQuality.complete===true, 'the finished log was not the one converted');
+            }
+            check(!pickedText.includes('The log ends at'), 'the mixed folder named a truncation: '+pickedText.slice(-300));
+        }
+    }
+    // Neither kind: exit 3, one line, each candidate named with what it lacks.
+    const none = path.join(scratch,'folder-none');
+    fs.mkdirSync(none,{recursive:true});
+    const cutRows = truncatedFixture().split('\n').filter(line=>line.indexOf('BELLUM_RECORDER_HEALTH')<0).join('\n');
+    fs.writeFileSync(path.join(none,'stale.rpt'),'19:59:10 "BELLUM_RECORDER_HEALTH|100000|queue=0|staged=0|loss=[]"\n'+cutRows);
+    fs.writeFileSync(path.join(none,'bare.rpt'),cutRows);
+    const refused = run(tool,['convert',none,'--out',path.join(scratch,'folder-none-out')]);
+    const refusedText = (refused.stderr||'').trim();
+    check(refused.status===3, 'a folder with no usable log exited '+refused.status+', expected 3');
+    check(refusedText.indexOf('\n')<0, 'the selection failure is more than one line: '+refusedText);
+    check(/bare\.rpt has no end row and no closing health marker/.test(refusedText), 'a log without a heartbeat was described wrongly: '+refusedText);
+    check(/stale\.rpt has no end row and no closing health marker, and its last heartbeat at 00:01:40 has no data in the 15 seconds before it/.test(refusedText),
+        'a present heartbeat was reported as missing: '+refusedText);
+    console.log('PASS: folder selection accepts a truncated log, prefers a finished one and names what is missing.');
 }
 
 function whichNode() {

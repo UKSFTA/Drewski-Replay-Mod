@@ -11,6 +11,7 @@ BRP_fnc_clearEffects={
     call BRP_fnc_clearMissiles;
     call BRP_fnc_clearLauncherSmoke;
     call BRP_fnc_clearWhizz;
+    call BRP_fnc_clearDust;
     {stopSound (_x select 0);} forEach BRP_fxSounds; BRP_fxSounds=[];
 };
 BRP_fnc_soundSample={
@@ -226,6 +227,7 @@ BRP_fnc_effectFrame={
     call BRP_fnc_missileFrame;
     call BRP_fnc_launcherSmokeFrame;
     call BRP_fnc_whizzFrame;
+    call BRP_fnc_dustFrame;
     // Object count is bounded independently of source projectile count.
     private _visible=createHashMap;
     {

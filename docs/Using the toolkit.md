@@ -37,7 +37,7 @@ The .NET converter `drewski-replay` runs the same conversion as the app. It runs
 | Pack a mission | `drewski-replay prepare <mission folder> <destination>` | `node scripts\mission-files.cjs prepare <mission> <destination>` |
 | Replay | `drewski-replay replay <replay pbo> [destination] [--missions <folder>]` | **Install replay** in **Viewer setup**, or `node scripts\mission-files.cjs install <pbo> <destination>` |
 
-- The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder input picks the newest finished log.
+- The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder input picks the newest finished log, and when no log finished it accepts the newest log cut off by a server stop: one whose last heartbeat still has recorded data behind it. That replay is marked truncated and the message names the time it ends.
 - A `.log` input is staged as a temporary `.rpt` copy, and the converter names the staged file.
 - Without `--out`, `convert` writes into `replays` beside the log and prints the path. A folder that cannot be created falls back to `./replays`.
 - Without `--out`, `record` writes an unpacked mission beside its folder. If that name is taken, the run writes into `recorded` beside the folder and prints both paths. A packed mission goes into `recorded` beside the input, so the original file stays. `--out` overrides both.

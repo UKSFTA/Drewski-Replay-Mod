@@ -122,7 +122,11 @@ drewski-replay convert /srv/arma/logs
 ```
 
 A folder input picks the newest log that holds both end markers of a finished
-round. The converter writes one replay PBO per round, and a `.pbo.json` receipt
+round. When no log finished a round, it accepts the newest log that a server
+stop or a crash cut off: that log holds a heartbeat row and recorded data within
+the fifteen seconds before it, and the converter marks the replay truncated and
+names the time it ends. The converter writes one replay PBO per round, and a
+`.pbo.json` receipt
 beside each one. Without `--out`, both go into `replays` beside the log. The
 command above writes into `/srv/arma/logs/replays` and prints that path. If the
 tool cannot create the folder, it uses `./replays` and says so. Add
@@ -226,6 +230,14 @@ finished replay PBOs to an `exports` folder that SFTP can reach.
    and make the host `exports` and `state` folders writable by that account:
    `install -d -o "$UID" -g "$GID" -m 0750 exports state`. The image has no
    built-in user id.
+   A log that a server stop cut off is converted too. The sidecar takes the last
+   `BELLUM_RECORDER_HEALTH|<ms>|` row and requires a counted data row at or after
+   `<ms> - 15 s`, then converts once the file has been unchanged for the
+   stability window (`--stable-ms`, five seconds by default). The receipt records
+   `truncated: true`, `endedAtMs` and `reason: no-end-marker`, and the log line
+   names the cut-off time. A log that finished still converts at once on its end
+   row and closing health marker, and a heartbeat with no data behind it never
+   converts.
 3. **Download the replay.** Point SFTP at the host folder behind `exports`. Each
    round adds one replay and one `.pbo.json` receipt. The sidecar never overwrites
    an existing file, and its state file stops a restart from publishing the same

@@ -37,6 +37,34 @@ BR109_fnc_control = {
     };
 };
 
+// A model channel the vehicle's own door control already moves. The layout recorder
+// lists door sources in CfgVehicles; each source appears in the model together with
+// its per-leaf variants, such as door_4a_source beside door_4_source.
+BRP_rearDoorCache=createHashMap;
+BRP_fnc_rearDoorChannels={
+    params ["_o"];
+    private _class=typeOf _o;
+    private _cached=BRP_rearDoorCache get _class;
+    if (!isNil "_cached") exitWith {_cached};
+    private _sources=[];
+    {
+        if (toLower getText (_x >> "source")=="door") then {_sources pushBack (toLower configName _x);};
+    } forEach configProperties [configOf _o >> "AnimationSources","isClass _x",true];
+    private _leaves=[];
+    if (count _sources==0) then {
+        // No recorded door layout: keep the cargo van channels this replay has always used.
+        _leaves=["door_4_source","door_4a_source","door_5_source","door_5a_source"];
+    } else {
+        {
+            private _name=toLower _x;
+            private _leaf=_name find "a_source";
+            if (_leaf>=0) then {_name=(_name select [0,_leaf])+(_name select [_leaf+1]);};
+            if (_name in _sources) then {_leaves pushBack (toLower _x);};
+        } forEach (animationNames _o);
+    };
+    BRP_rearDoorCache set [_class,_leaves];
+    _leaves
+};
 BRP_vehicleTracks=createHashMap;
 BRP_fnc_vehicle = {
     params ["_id","_o","_a","_b","_f"];
@@ -76,10 +104,18 @@ BRP_fnc_vehicle = {
             private _next=if (((_sb select 1) select 0) isEqualTo _names) then {(_sb select 1) select 1} else {_phases};
             private _moving=[]; private _controls=[];
             private _steerChannels=_o getVariable ["BR118_steerChannels",[]];
+            private _rearLeaves=[];
+            if (_rearOpen) then {_rearLeaves=[_o] call BRP_fnc_rearDoorChannels;};
             if (count _steerChannels>0) then {
-                // All mapped pivots use one native input. Prefer a front wheel when present.
-                private _channelIndex=_names findIf {toLower _x=="steering_1_1" && {"steering_1_1" in _steerChannels}};
-                if (_channelIndex<0) then {_channelIndex=_names findIf {(toLower _x) in _steerChannels};};
+                // The recorded steer list orders this vehicle's wheel pivots. Read that order
+                // first; the literal name is the last resort when the list names no recorded wheel.
+                private _channelIndex=-1;
+                {
+                    private _want=toLower _x;
+                    _channelIndex=_names findIf {toLower _x==_want};
+                    if (_channelIndex>=0) exitWith {};
+                } forEach _steerChannels;
+                if (_channelIndex<0) then {_channelIndex=_names findIf {toLower _x=="steering_1_1"};};
                 if (_channelIndex>=0) then {
                     _controls pushBack ["brs:steer",(_phases select _channelIndex)/10000,(_next select _channelIndex)/10000];
                 };
@@ -101,8 +137,8 @@ BRP_fnc_vehicle = {
                 };
                 if (_name in _steerChannels) then {continue;};
                 private _ownedByEngine=_native && {(["rotor","prop","vrtule","wheel","damper","susp"] findIf {(_name find _x)>=0})>=0};
-                // These four model channels share the cargo van's native rear-door control.
-                private _rearLeaf = _rearOpen && {_name in ["door_4_source","door_4a_source","door_5_source","door_5a_source"]};
+                // Every channel the vehicle's own door control drives, from its door layout.
+                private _rearLeaf = _rearOpen && {_name in _rearLeaves};
                 if (!_ownedByEngine && {!_rearLeaf} && {!(_name in _externalAxes)}) then {
                     private _from=(_phases select _forEachIndex)/10000;
                     private _to=(_next select _forEachIndex)/10000;

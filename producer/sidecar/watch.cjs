@@ -11,6 +11,11 @@ const {spawnSync} = require('node:child_process');
 const ACCEPTED = ['.rpt', '.rpt.gz', '.aar.gz', '.brl', '.pbo'];
 const END_ROW = /BAR1\|\[\d+,\[""end""/;
 const HEALTH_END = /BELLUM_RECORDER_HEALTH\|END/;
+// The pair the converter applies when a session did not finish: the last
+// heartbeat row, and a data row within ReplayConverter.HealthSlackMs of it.
+const HEARTBEAT = /BELLUM_RECORDER_HEALTH\|(\d+)\|/;
+const DATA_ROW = /BAR1\|\[\d+,\[""?(?:entity|p|rm|rs|gone|killed|respawn)""?,(\d+)/;
+const HEALTH_SLACK_MS = 15000;
 
 function stamp() {
     return new Date().toISOString().replace(/\.\d+Z$/, 'Z');
@@ -75,18 +80,37 @@ function findTool(explicit) {
     return null;
 }
 
-// Reads only the bytes that this watcher has not handled yet.
-function newBytes(file, offset) {
-    const size = fs.statSync(file).size;
-    if (size <= offset) return {size, text:''};
-    const fd = fs.openSync(file, 'r');
-    try {
-        const buffer = Buffer.alloc(size - offset);
-        fs.readSync(fd, buffer, 0, buffer.length, offset);
-        return {size, text:buffer.toString('utf8')};
-    } finally {
-        fs.closeSync(fd);
+// Reads the whole log, as the converter does, and reports the markers the
+// cut-off rule needs. The stability window runs first, so a log that is still
+// being written is never scanned here.
+function scanLog(file) {
+    const scan = {end:false, closing:false, heartbeat:false, stamp:0, data:0};
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+        if (line.includes('BAR1|[')) {
+            if (END_ROW.test(line)) scan.end = true;
+            const row = DATA_ROW.exec(line);
+            if (row) {
+                const at = Number(row[1]);
+                if (at > scan.data) scan.data = at;
+            }
+        }
+        if (!scan.closing && HEALTH_END.test(line)) scan.closing = true;
+        if (line.includes('BELLUM_RECORDER_HEALTH|')) {
+            const beat = HEARTBEAT.exec(line);
+            if (beat) {
+                const ms = Number(beat[1]);
+                if (Number.isFinite(ms) && ms >= 0) { scan.heartbeat = true; scan.stamp = ms; }
+            }
+        }
     }
+    return scan;
+}
+
+// Recording time as HH:MM:SS, the form the converter's selection message uses.
+function clock(ms) {
+    const total = Math.floor(ms / 1000);
+    const pad = value => String(value).padStart(2, '0');
+    return pad(Math.floor(total / 3600)) + ':' + pad(Math.floor(total / 60) % 60) + ':' + pad(total % 60);
 }
 
 // The run folder stays alive until the caller has published its files.
@@ -137,11 +161,29 @@ function inspect(options, state, logPath) {
         log('seen ' + logPath + ' waiting for stability (' + age + ' ms of ' + options.stableMs + ')');
         return 'waiting';
     }
-    const chunk = newBytes(logPath, entry.offset);
-    if (!END_ROW.test(chunk.text) || !HEALTH_END.test(chunk.text)) {
-        log('seen ' + logPath + ' at ' + size + ' bytes, no end marker yet');
+    // A finished round carries the end row and the closing health marker. A log
+    // that a server stop cut off carries a heartbeat with data behind it
+    // instead: the converter reads the same pair and marks the receipt
+    // truncated. The stability window above runs first in both cases.
+    const scan = scanLog(logPath);
+    const finished = scan.end && scan.closing;
+    const live = scan.heartbeat && scan.data >= scan.stamp - HEALTH_SLACK_MS;
+    if (!finished && !live) {
+        if (scan.heartbeat) {
+            log('seen ' + logPath + ' at ' + size + ' bytes, last heartbeat at ' + clock(scan.stamp)
+                + ' has no data in the ' + (HEALTH_SLACK_MS / 1000) + ' seconds before it');
+        } else {
+            log('seen ' + logPath + ' at ' + size + ' bytes, no end marker yet');
+        }
         return 'waiting';
     }
+    // A cut-off round is named in the conversion line, so the decision reads
+    // without opening the receipt.
+    const cutOff = finished ? '' : 'cut off at ' + clock(scan.stamp) + ', ';
+
+
+
+
 
     const result = convert(options.tool, options, logPath);
     if (result.error) {
@@ -174,7 +216,8 @@ function inspect(options, state, logPath) {
             entry.published.push(hash);
             entry.offset = size;
             entry.failedSize = null;
-            log('converted ' + name + ' (' + method + ', receipt ' + receiptMethod + ', sha256 ' + hash + ')');
+            log('converted ' + name + ' (' + cutOff + method + ', receipt ' + receiptMethod
+                + ', sha256 ' + hash + ')');
             published++;
         } catch (error) {
             log('failed publish ' + name + ': ' + error.message);

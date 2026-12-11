@@ -61,15 +61,29 @@ defaults are `/logs/server.rpt`, `/exports`, `/game` and
 | Log line | Meaning |
 | --- | --- |
 | `seen <log> waiting for stability` | The file changed less than `--stable-ms` ago |
-| `seen <log> ... no end marker yet` | The recorder has not finished the session |
+| `seen <log> ... no end marker yet` | No end row, and no heartbeat that proves a stopped session |
+| `seen <log> ... last heartbeat at HH:MM:SS has no data in the 15 seconds before it` | A heartbeat with no data behind it is no proof of an end |
 | `converted <pbo> (linked, receipt linked, sha256 ...)` | Published into `exports/` |
+| `converted <pbo> (cut off at HH:MM:SS, linked, ...)` | A stopped session published from its last heartbeat; the receipt is marked truncated |
 | `skipped <pbo> already published` | The same hash is already in the state file |
 | `seen log truncated or rotated, resetting offset` | A new or shorter log is handled from the start |
 | `failed ...` | Missing log, unsupported extension, conversion or publish error |
 
 The end of a session is `BAR1|[<n>,[""end"",` together with
-`BELLUM_RECORDER_HEALTH|END`. A log without both is left alone, so a partial
-write never becomes a replay.
+`BELLUM_RECORDER_HEALTH|END`. Those two markers convert as soon as the file has
+been unchanged for `--stable-ms`, five seconds by default.
+
+A server stop sends `SIGTERM`, and the recorder then writes no end marker. A
+rule that waits for the markers alone would wait for ever, so the sidecar also
+accepts a cut-off log. It takes the last heartbeat row,
+`BELLUM_RECORDER_HEALTH|<ms>|`, in the file, and converts when a counted data row
+lies at or after `heartbeat - 15 s`. That is the pair the converter applies when
+it selects a log from a folder, and the receipt records `truncated: true`,
+`endedAtMs` and `reason: no-end-marker`. A later heartbeat wins, and the newest
+data row decides. The stability window applies to both paths, so a log that is
+still being written is never converted. If the session later finishes, the next
+stable pass converts the whole log again and publishes the complete replay, and
+the state file holds both hashes.
 
 The state file keeps a byte offset per log and every published PBO hash. A
 restart, a second run or a rotated log therefore cannot publish the same replay
@@ -108,9 +122,11 @@ any host and in CI.
 
 The synthetic cases cover a partial log, a log inside the stability window, an
 unsupported extension, a finished log that a state entry already marks as
-converted, and the publish contract. The conversion cases cover a complete log,
-a second run that skips by name, and a duplicate publish that leaves the
-exports folder and the published hash unchanged.
+converted, a cut-off log still being written, a heartbeat with no data behind
+it, and the publish contract. The conversion cases cover a complete log, a
+second run that skips by name, a duplicate publish that leaves the exports
+folder and the published hash unchanged, a cut-off log that publishes one
+truncated replay, and a restart after that publish that skips by name.
 
 ## Reproducibility
 

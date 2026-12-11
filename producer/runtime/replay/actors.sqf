@@ -298,22 +298,30 @@ BRP_fnc_createActor = {
         };
     } forEach BRP_actors;
 };
+// Recorded optic remap for the BR103 family, keyed by lower-case recorded class.
+// A position index selects the class to link: -1 keeps the original item, 0 mounts
+// the raised variant and 1 the lowered variant on the native helmet proxy.
+BRP_nvgVariants = createHashMapFromArray [
+    ["jas_gpnvg18_tan", ["JAS_GPNVG18_Tan","BR103_JAS_Up","BR103_JAS_Down"]],
+    ["br103_jas_up", ["JAS_GPNVG18_Tan","BR103_JAS_Up","BR103_JAS_Down"]],
+    ["br103_jas_down", ["JAS_GPNVG18_Tan","BR103_JAS_Up","BR103_JAS_Down"]]
+];
 BRP_fnc_syncNVG = {
     params ["_o"];
     if (!alive _o) exitWith {};
     private _hmd = hmd _o;
     if (_hmd == "") exitWith {};
     private _position = _o getVariable ["BRP_nvgPosition",-1];
-    if (toLower _hmd in ["jas_gpnvg18_tan","br103_jas_up","br103_jas_down"] && {isClass (configFile >> "CfgPatches" >> "BR103_Goggles")}) exitWith {
-        // The two inventory variants mount the original mesh on the native helmet proxy.
-        // An unknown sample returns ownership to the original item.
-        private _wanted = switch (_position) do {
-            case 0: {"BR103_JAS_Up"};
-            case 1: {"BR103_JAS_Down"};
-            default {"JAS_GPNVG18_Tan"};
-        };
+    // The BR103 variants mount the original mesh on the native helmet proxy.
+    // An unknown sample returns ownership to the original item.
+    private _variants = if (isClass (configFile >> "CfgPatches" >> "BR103_Goggles")) then {BRP_nvgVariants getOrDefault [toLower _hmd,[]]} else {[]};
+    if (count _variants > 0) exitWith {
+        private _wanted = _variants param [_position + 1,_hmd];
         if (_wanted != _hmd) then {_o linkItem _wanted;};
     };
+    // Any other recorded optic links as recorded. The loadout restore normally
+    // does this; relink only when that class is not already mounted.
+    if (!(_hmd in assignedItems _o)) then {_o linkItem _hmd;};
     if (_position in [0,1] && {currentVisionMode _o != _position}) then {
         _o action [if (_position == 1) then {"NVGoggles"} else {"NVGogglesOff"},_o];
     };
