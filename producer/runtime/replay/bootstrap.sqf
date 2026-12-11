@@ -140,6 +140,12 @@ call compile preprocessFileLineNumbers "replay\player.sqf";
 call compile preprocessFileLineNumbers "replay\pitch.sqf";
 call compile preprocessFileLineNumbers "replay\stance-time.sqf"; call compile preprocessFileLineNumbers "replay\layer116.sqf";
 call compile preprocessFileLineNumbers "replay\turret-pose.sqf";
+call compile preprocessFileLineNumbers "replay\warmup.sqf";
+// Read every page and prepare every chunk index before the first frame runs.
+BRP_status="Reading replay";
+call BRP_fnc_prebuildPages;
+BRP_status="Preparing replay";
+call BRP_fnc_prebuildChunks;
 
 {diag_log format ["Drewski Replay Mod: %1",_x];} forEach (BRP_manifest select 8);
 [] spawn {
