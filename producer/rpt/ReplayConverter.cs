@@ -25,8 +25,9 @@ public sealed class ReplayConverter {
     private int serial, outputs;
     // The recorder writes a health row every ten seconds. When the process stops
     // without a round end marker, the last health row is the only evidence of how
-    // far the capture got, and only while data kept arriving up to it.
-    private const long HealthSlackMs = 15000;
+    // far the capture got, and only while data kept arriving up to it. Folder
+    // selection uses the same window before it offers a log to this converter.
+    internal const long HealthSlackMs = 15000;
     private long healthMs;
     private bool healthSeen, healthEnd;
     public int RequestedSession;

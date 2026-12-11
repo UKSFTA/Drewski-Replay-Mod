@@ -45,6 +45,8 @@ namespace Bellum.Cli.Tests {
                 Case("a truncated log ends at its last heartbeat",delegate { TruncationEndsAtHeartbeat(area); });
                 Case("a log cut before any heartbeat keeps the fallback",delegate { TruncationWithoutHeartbeat(area); });
                 Case("a complete log carries no truncation",delegate { TruncationComplete(area); });
+                Case("selection takes a truncated log with a heartbeat",delegate { SelectionTruncated(area); });
+                Case("selection names a stale heartbeat instead of denying it",delegate { SelectionStaleHeartbeat(area); });
             } finally {
                 string full=Path.GetFullPath(area);
                 string parent=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
@@ -437,6 +439,32 @@ namespace Bellum.Cli.Tests {
             Check(!quality.ContainsKey("truncated"),"a log without a heartbeat was marked truncated");
             Check(!quality.ContainsKey("endedAtMs"),"a log without a heartbeat reported an end time");
             Check(Duration(report)==10300,"the replay runs to "+report["durationMs"]+" not the last row");
+        }
+
+        // Folder selection applies the converter's heartbeat rule once no log finished.
+        static void SelectionTruncated(string area) {
+            string folder=Path.Combine(area,"cut-only");
+            Directory.CreateDirectory(folder);
+            string log=Path.Combine(folder,"cut.rpt");
+            File.WriteAllText(log,"BAR1|[0,[\"session\",2]]\nBAR1|[1,[\"rm\",9000,0,1,1,1]]\n"+
+                "19:59:10 \"BELLUM_RECORDER_HEALTH|10000|queue=0|staged=0|loss=[]\"\nBAR1|[2,[\"batch\",[[\"rm\",10100,0,1,1,1]\n");
+            Check(Selection.Resolve(folder)==Path.GetFullPath(log),"a truncated log with a heartbeat was not selected");
+        }
+
+        static void SelectionStaleHeartbeat(string area) {
+            string folder=Path.Combine(area,"cut-stale");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder,"stale.rpt"),"BAR1|[0,[\"session\",2]]\nBAR1|[1,[\"rm\",900,0,1,1,1]]\n"+
+                "19:59:10 \"BELLUM_RECORDER_HEALTH|100000|queue=0|staged=0|loss=[]\"\n");
+            try {
+                Selection.Resolve(folder);
+            } catch (CliException error) {
+                Check(error.Code==CliException.NotFound,"a stale heartbeat exited "+error.Code);
+                Check(error.Message.Contains("its last heartbeat at 00:01:40"),"the message reads "+error.Message);
+                Check(error.Message.IndexOf("no health marker",StringComparison.Ordinal)<0,"a present heartbeat was reported as a missing health marker: "+error.Message);
+                return;
+            }
+            Check(false,"a heartbeat with no data behind it was accepted");
         }
 
         static void TruncationComplete(string area) {

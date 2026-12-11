@@ -122,7 +122,11 @@ drewski-replay convert /srv/arma/logs
 ```
 
 A folder input picks the newest log that holds both end markers of a finished
-round. The converter writes one replay PBO per round, and a `.pbo.json` receipt
+round. When no log finished a round, it accepts the newest log that a server
+stop or a crash cut off: that log holds a heartbeat row and recorded data within
+the fifteen seconds before it, and the converter marks the replay truncated and
+names the time it ends. The converter writes one replay PBO per round, and a
+`.pbo.json` receipt
 beside each one. Without `--out`, both go into `replays` beside the log. The
 command above writes into `/srv/arma/logs/replays` and prints that path. If the
 tool cannot create the folder, it uses `./replays` and says so. Add
