@@ -61,6 +61,13 @@ if (!isServer) exitWith {};
     if (_medical) then { [_unit,false] call ace_medical_fnc_setUnconscious; } else { _unit setUnconscious false; };
     sleep 4;
     diag_log format ["DRQA_UP|%1|%2|%3",lifeState _unit,_unit getVariable ["ACE_isUnconscious",false],animationState _unit];
+    // Engine captive flag. It feeds the replay's [RESTRAINED] label, so record both states.
+    _unit setCaptive true;
+    sleep 1.5;
+    diag_log format ["DRQA_CAPTIVE|on|%1",captive _unit];
+    _unit setCaptive false;
+    sleep 1.5;
+    diag_log format ["DRQA_CAPTIVE|off|%1",captive _unit];
     _unit moveInDriver _car;
     _car engineOn true;
     sleep 3;
