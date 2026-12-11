@@ -90,10 +90,12 @@ as it was. Add `--out <folder>` to pack into
 another folder, for example the server's `MPMissions`. After packing,
 `record` prints two destinations. The `Server mission file:` line names the
 packed mission to upload to `MPMissions`. The `Client missions folder:` line
-names the detected Arma 3 Missions folder. Add `--local` to copy the packed
+names the detected Arma 3 Missions folder. When the tool finds no such folder,
+the line says so and names the options. Add `--local` to copy the packed
 mission into that folder, and `--missions <folder>` to choose the folder
-yourself. Keep logging enabled on the server. The recorder writes to the server
-log.
+yourself. Use both options when the tool cannot detect the folder. The tool
+prints the `Backup:` path of the files it changed. Keep logging enabled on the
+server. The recorder writes to the server log.
 
 ### 3. Start the server with the log captured
 
@@ -125,9 +127,13 @@ A folder input picks the newest log that holds both end markers of a finished
 round. When no log finished a round, it accepts the newest log that a server
 stop or a crash cut off: that log holds a heartbeat row and recorded data within
 the fifteen seconds before it, and the converter marks the replay truncated and
-names the time it ends. The converter writes one replay PBO per round, and a
-`.pbo.json` receipt
-beside each one. Without `--out`, both go into `replays` beside the log. The
+names the time it ends. The converter prints `Output folder:` before it starts,
+then one `Exporting round <n>` line for each round. It writes one replay PBO per
+round, and a `.pbo.json` receipt beside each one. A cut-off log adds three fields
+to the receipt: `truncated: true`, `endedAtMs` and `reason: "no-end-marker"`. A
+complete log adds none of them. A cut-off log also prints a
+`SOURCE_QUALITY_WARNING Round <n>` line that names the time the log ends.
+Without `--out`, the replay and its receipt go into `replays` beside the log. The
 command above writes into `/srv/arma/logs/replays` and prints that path. If the
 tool cannot create the folder, it uses `./replays` and says so. Add
 `--out <folder>` to write somewhere else. The
@@ -175,6 +181,38 @@ the folder that `replay` prints:
 
 Enable `@DrewskiReplayMod` in the launcher with the match's mod preset. Then
 open **Singleplayer → Scenarios**. Proton playback has not been tested.
+
+### Log lines
+
+The recorder and the viewer write lines that start with `DREWSKI_`. Read them in
+the log of the machine that ran the recorder, or the replay.
+
+The recorder writes these lines when a mission starts:
+
+| Line | Meaning |
+| --- | --- |
+| `DREWSKI_CAPTURE_CAPS\|v2\|game=<build>\|build=<build>\|tickMs=<n>\|writer=<native\|rpt>` | The recorder started. It names the game build, the capture tick in milliseconds and the writer. |
+| `DREWSKI_MISSION_OBJECTS\|captured=<n>` | The recorder took a snapshot of `<n>` static mission objects. |
+| `DREWSKI_HIDDEN_TERRAIN\|captured=<n>\|failed=<n>\|complete=<true\|false>\|tiles=<n>/<n>\|elapsedSeconds=<n>` | The hidden terrain survey ended. `complete=false` means the survey did not read every tile. |
+
+The viewer writes these lines when a replay runs. Each line names a class or a
+model that the current mod set does not supply.
+
+| Line | Meaning |
+| --- | --- |
+| `DREWSKI_FALLBACK\|class=<class>\|model=<model\|none>` | A class is missing. The viewer drew the recorded model, or a block when the model is also missing. It writes the line once per class. |
+| `DREWSKI_MISSION_OBJECTS\|missing=<class>\|<model>` | A static mission object could not be created. |
+| `DREWSKI_MISSION_OBJECTS\|restored=<n>/<n>` | The viewer restored `<n>` of the recorded static mission objects. |
+| `DREWSKI_HIDDEN_TERRAIN\|restored=<n>\|missing=<n>` | The viewer hid `<n>` recorded terrain objects and did not find `<n>`. |
+| `DREWSKI_CREW\|faction=<faction>\|none` | No crew class matched the faction, so the viewer draws no crew. It writes the line once per faction. |
+| `DREWSKI_MISSILES\|fallback=<ammo>` | A missile class has no model in the current mod set. |
+| `DREWSKI_MISSILES\|paths=<n>\|segments=<n>` | The viewer built its missile path table. It names the path count and the segment count. |
+| `DREWSKI_LAUNCHER_SMOKE\|missing=<class>` | The back-blast cloud class is absent, so the replay draws no launcher smoke. |
+| `DREWSKI_DUST\|no CfgDustEffectsCar or CfgDustEffectsTank` | The mod set has no dust configuration, so the replay draws no vehicle dust. |
+| `DREWSKI_WHIZZ\|sample=<sample>` | The viewer uses `<sample>` for the supersonic crack of a passing round. |
+| `DREWSKI_WHIZZ\|no sample in CfgAmmo BulletBase` | `CfgAmmo BulletBase` has no crack sample, so the replay plays none. |
+| `DREWSKI_POSEPACK\|probe-miss=<name>` | An animation that the pose pack expects is absent, so that pose falls back. |
+| `DREWSKI_BUILDING_STATES\|channels=<n>` | The viewer drives `<n>` building state tracks. |
 
 ### If the Linux pipeline fails
 
@@ -270,6 +308,11 @@ Arma 3 under Proton keeps the game's Documents folder inside the Proton prefix. 
 1. In **Arma 3 Launcher → Mods**, select the clan’s **mod preset for that operation**. If the admin sent you a preset file, choose **Preset → Import**. If the mod preset is missing the viewer mod, [subscribe to Drewski Replay Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3850818884). Enable it under **Mods**. Let Steam finish downloading before you launch.
 2. In your **Steam Library**, right-click **Arma 3 → Manage → Browse local files**. Open **Missions** in that folder (create it if needed) and copy the replay PBO directly into it. For example, an Altis replay might end up at `Arma 3\Missions\Replay.Altis.pbo`.
 3. Launch Arma 3 and open **Singleplayer → Scenarios**. Select the replay and click **Play**. Press **Tab** for replay menus and controls.
+
+A replay needs the mods from the recorded match. When a mod is missing, the
+class name appears in a `DREWSKI_FALLBACK` line in the log. The unit then draws
+as a block, because the class and its model are both absent. Enable the missing
+mod and open the replay again. See [Log lines](#log-lines).
 
 **Received a mission folder containing `mission.sqm`?** If you put that folder in your Arma profile’s `missions` folder under Documents, the game may show it only in the Eden Editor. From the main menu, choose **Editor**, select the mission’s terrain, then use **Scenario → Open** to load it. Choose **Play → Play in Singleplayer** to watch.
 

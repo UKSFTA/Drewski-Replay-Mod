@@ -3,7 +3,7 @@ BRP_fxPaths=[]; BRP_fxObjects=createHashMap; BRP_fxTransient=[]; BRP_fxSounds=[]
 BRP_soundCache=createHashMap;
 BRP_turretStreaks=[]; BRP_pendingEffects=[];
 BRP_fnc_clearEffects={
-    BRP_turretStreaks=[]; BRP_pendingEffects=[]; BRP_nativePending=[];
+    BRP_turretStreaks=[]; BRP_pendingEffects=[]; BRP_nativePending=[]; BRP_fxQueue=[];
     {deleteVehicle (_x select 0);} forEach BRP_nativeBlasts; BRP_nativeBlasts=[];
     {[_y] call BRP_fnc_stopEngineAudio;} forEach BRP_actors;
     {deleteVehicle _y;} forEach BRP_fxObjects; BRP_fxObjects=createHashMap;
@@ -222,12 +222,36 @@ BRP_fnc_drawTurretShots={
         } else {false}
     };
 };
+BRP_fxQueue=[]; BRP_fxDeferred=0; BRP_fxBudget=2; BRP_fxLogAt=0;
+BRP_fnc_queueEffects={
+    {BRP_fxQueue pushBack _x;} forEach BRP_pendingEffects;
+    BRP_pendingEffects=[];
+};
 BRP_fnc_effectFrame={
+    // Spawning is capped, not reshaped: the deferred effects start on a later frame.
+    private _budget=BRP_fxBudget max 1;
+    while {count BRP_fxQueue>0 && {_budget>0}} do {
+        [BRP_fxQueue deleteAt 0] call BRP_fnc_effectEvent;
+        _budget=_budget-1;
+    };
+    if (count BRP_fxQueue>0) then {
+        BRP_fxDeferred=BRP_fxDeferred+(count BRP_fxQueue);
+        if (diag_tickTime>=BRP_fxLogAt) then {
+            BRP_fxLogAt=diag_tickTime+5;
+            diag_log format ["DREWSKI_EFFECT_BUDGET|deferred=%1|queue=%2",BRP_fxDeferred,count BRP_fxQueue];
+            BRP_fxDeferred=0;
+        };
+    };
     call BRP_fnc_nativeBlastFrame;
     call BRP_fnc_missileFrame;
     call BRP_fnc_launcherSmokeFrame;
     call BRP_fnc_whizzFrame;
     call BRP_fnc_dustFrame;
+    // A paused multiplayer replay has no engine freeze. Effect models stay
+    // deleted until playback resumes; nothing is rebuilt from before the pause.
+    if (!BRP_playing && {isMultiplayer}) exitWith {
+        if (count BRP_fxObjects>0) then {{deleteVehicle _y;} forEach BRP_fxObjects; BRP_fxObjects=createHashMap;};
+    };
     // Object count is bounded independently of source projectile count.
     private _visible=createHashMap;
     {

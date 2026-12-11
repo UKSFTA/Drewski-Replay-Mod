@@ -167,6 +167,15 @@ BRP_fnc_decodeChunk={
 };
 BRP_fnc_readChunk = {
     params ["_index",["_generation",-1]];
+    // The loader prepares every index once. A cached index is handed out with
+    // fresh cursors, which is the state a fresh read produces.
+    private _indexes=missionNamespace getVariable ["BRP_chunkIndexes",createHashMap];
+    private _cached=_indexes getOrDefault [_index,[]];
+    if (count _cached==3) exitWith {
+        {_y set [1,0];} forEach ((_cached select 2) select 1);
+        {_y set [1,0];} forEach ((_cached select 2) select 2);
+        _cached
+    };
     if (!isNil "BR117_fnc_loadMoves") then {
         private _g=floor (_index/16); [_g] call BR117_fnc_loadMoves;
         {if(abs(_x-_g)>1) then {BR117_pages deleteAt _x;};} forEach keys BR117_pages;
@@ -412,7 +421,7 @@ BRP_fnc_loadTime = {
         BRP_status=if (count BRP_missing>0) then {format ["Missing %1 assets — placeholders shown",count BRP_missing]} else {"Replay ready"};
     } catch {
         if (_exception=="BRP_SEEK_SUPERSEDED") then {_cancelled=true;} else {
-        BRP_playing=false; BRP_status=format ["Replay error: %1",_exception];
+        [false,format ["Replay error: %1",_exception]] call BRP_fnc_pause;
         diag_log ("Drewski Replay Mod: "+BRP_status);
         };
     };
