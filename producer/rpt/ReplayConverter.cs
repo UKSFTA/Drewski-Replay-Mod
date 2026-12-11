@@ -23,6 +23,12 @@ public sealed class ReplayConverter {
     private Session current;
     private long malformed;
     private int serial, outputs;
+    // The recorder writes a health row every ten seconds. When the process stops
+    // without a round end marker, the last health row is the only evidence of how
+    // far the capture got, and only while data kept arriving up to it.
+    private const long HealthSlackMs = 15000;
+    private long healthMs;
+    private bool healthSeen, healthEnd;
     public int RequestedSession;
     public bool RecoverDamagedRows;
     public sealed class Damage {
@@ -56,6 +62,7 @@ public sealed class ReplayConverter {
         public string File, Partial;
         public readonly Damage DamageRows=new Damage();
         public long Last, Gaps, Conflicts, Records, Dropped, BadStart, PrecisionPackets;
+        public long LastData;
         public double LastLow, LastHigh;
         public int HeightCount;
         public bool TerrainDone;
@@ -94,6 +101,25 @@ public sealed class ReplayConverter {
         return b.ToString();
     }
     private static string Safe(string s){s=Regex.Replace(s,"[^a-zA-Z0-9_-]+","_");return s.Length==0?"mission":s.Substring(0,Math.Min(70,s.Length));}
+    // These rows carry a replay time at index one, so they prove the recorder was
+    // still writing when the heartbeat printed. Nothing else feeds the soft end.
+    private static bool Timed(string tag){
+        return tag=="entity"||tag=="p"||tag=="rm"||tag=="rs"||tag=="gone"||tag=="killed"||tag=="respawn";
+    }
+    // Health rows are plain diag_log lines beside the packet stream. The last row
+    // of the round wins; END means the round closed on its own.
+    private void Health(string line){
+        const string marker="BELLUM_RECORDER_HEALTH|";
+        int at=line.IndexOf(marker,StringComparison.Ordinal);
+        if(at<0)return;
+        string rest=line.Substring(at+marker.Length);
+        if(rest.StartsWith("END",StringComparison.Ordinal)){healthEnd=true;return;}
+        int bar=rest.IndexOf('|');
+        long ms;
+        if(!Int64.TryParse(bar<0?rest:rest.Substring(0,bar),NumberStyles.Integer,CultureInfo.InvariantCulture,out ms))return;
+        if(ms<0)return;
+        healthSeen=true;healthMs=ms;
+    }
     private void FlushBlock(){
         if(current.Buffer.Length==0)return;
         string block=current.Buffer.ToString();current.Buffer.Clear();
@@ -121,6 +147,8 @@ public sealed class ReplayConverter {
     }
     private void Open(object[] r,long sequence,string output){
         Close(false);
+        // Health rows belong to the round that is ending, not to the next one.
+        healthMs=0;healthSeen=false;healthEnd=false;
         serial++;
         if(RequestedSession>0 && RequestedSession!=serial)return;
         if(Int(r[1])!=1 && Int(r[1])!=2)throw new FormatException("Unsupported recorder version");
@@ -147,12 +175,18 @@ public sealed class ReplayConverter {
     }
     private void Close(bool complete){
         if(current==null)return;
+        // No end row and no closing health row, yet data kept arriving into the slack
+        // window before the last heartbeat: that heartbeat is the soft end of the capture.
+        bool truncated=!complete && !healthEnd && healthSeen && healthMs>0 &&
+            current.LastData>=healthMs-HealthSlackMs;
         long ownerDropped=0;foreach(long n in current.OwnerLoss.Values)ownerDropped+=n;
-        Write(new object[]{"quality",new Dictionary<string,object>{
+        var quality=new Dictionary<string,object>{
             {"decoderDamage",current.DamageRows.ToJson()},{"partial",malformed>current.BadStart},
             {"complete",complete},{"sequenceGaps",current.Gaps},{"malformed",malformed-current.BadStart},
             {"sequenceConflicts",current.Conflicts},{"sequencePrecisionPackets",current.PrecisionPackets},{"serverDropped",current.Dropped},{"ownerDropped",ownerDropped},
-            {"records",current.Records},{"terrainComplete",current.TerrainDone && current.HeightCount>0 && current.Heights.Count==current.HeightCount}}});
+            {"records",current.Records},{"terrainComplete",current.TerrainDone && current.HeightCount>0 && current.Heights.Count==current.HeightCount}};
+        if(truncated){quality["truncated"]=true;quality["endedAtMs"]=healthMs;quality["reason"]="no-end-marker";}
+        Write(new object[]{"quality",quality});
         Stage="Finalizing compressed replay";
         FlushBlock();current.Blocks.CompleteAdding();current.Compression.GetAwaiter().GetResult();
         System.IO.File.Move(current.Partial,current.File);
@@ -210,6 +244,7 @@ public sealed class ReplayConverter {
                 {
                     r=current.Wire.Decode(r,seq.ToString(CultureInfo.InvariantCulture)+":"+rowIndex.ToString(CultureInfo.InvariantCulture));
                     tag=Key(r[0]);
+                    if(Timed(tag) && r.Length>1 && Finite(r[1])){long reached=(long)Num(r[1]);if(reached>current.LastData)current.LastData=reached;}
                     if(tag=="entity"){r[5]=Text(r[5]);r[6]=Text(r[6]);}
                     else if(tag=="buildingDef" || tag=="buildingState"){if(r.Length!=5){current.DamageRows.Note(r);malformed++;continue;}r[3]=Text(r[3]);}
                     else if(tag=="missionObject"){if(r.Length!=8){current.DamageRows.Note(r);malformed++;continue;}r[1]=Text(r[1]);r[2]=Text(r[2]);}
@@ -251,7 +286,7 @@ public sealed class ReplayConverter {
             using(var reader=new StreamReader(inputStream,Encoding.UTF8,true,65536)){
                 Interlocked.Exchange(ref TotalBytes,file.Length);Stage="Converting";string line;
                 while((line=reader.ReadLine())!=null){
-                    cancel.Token.ThrowIfCancellationRequested();Packet(line,output);Interlocked.Exchange(ref BytesRead,file.Position);
+                    cancel.Token.ThrowIfCancellationRequested();Health(line);Packet(line,output);Interlocked.Exchange(ref BytesRead,file.Position);
                     if(RequestedSession>0 && outputs>0)break;
                 }
                 Close(false);

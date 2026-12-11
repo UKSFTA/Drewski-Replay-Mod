@@ -188,6 +188,7 @@ function suite(tool, cliExtra, scratch, required) {
     installReplayDetected(tool, replayPbo || syntheticReplay(scratch), scratch);
     surface(tool, scratch);
     selection(tool, scratch);
+    truncation(tool, scratch);
     record(tool, scratch);
     recordPbo(tool, scratch);
     defaults(tool, scratch);
@@ -559,11 +560,69 @@ function fallback(tool, area) {
     console.log('PASS: an unwritable input folder falls back to ./replays and says so.');
 }
 
-function whichNode() {
-    return process.execPath;
+// The same recorder rows, stopped without an end row: a heartbeat, then the
+// half-written packet a killed process leaves behind.
+function truncatedFixture() {
+    let sequence = 0;
+    const rows = fixture(false).trim().split('\n')
+        .filter(line => line.indexOf('end')<0)
+        .map(line => {
+            const packet = JSON.parse(line.slice(5));
+            packet[0] = sequence++;
+            return 'BAR1|' + JSON.stringify(packet);
+        });
+    return rows.join('\n') + '\n'
+        + '19:59:10 "BELLUM_RECORDER_HEALTH|2000|queue=0|staged=0|loss=[]"\n'
+        + 'BAR1|[999,["batch",[["rm",2100';
 }
 
-function finish() {
+// The wording and the receipt fields are checked without Arma 3; the end-to-end
+// conversion needs the game data and says so when it is absent.
+function truncation(tool, scratch) {
+    const {qualityWarnings, truncationFields} = require('../export.cjs');
+    const sentence = q => qualityWarnings(q, [], 500);
+    const short = sentence({complete:false,truncated:true,endedAtMs:2000,reason:'no-end-marker'});
+    check(short.length===1 && short[0]==='The log ends at 00:00:02 without an end marker. The replay covers up to that time.',
+        'the truncated sentence reads '+JSON.stringify(short));
+    const counted = qualityWarnings({complete:false,truncated:true,endedAtMs:3725000,reason:'no-end-marker'},
+        ['Legacy fallback for 2 entities: position/yaw only'], 500);
+    check(counted.length===2 && counted[0]==='The log ends at 01:02:05 without an end marker. The replay covers up to that time. The replay holds 500 entities.',
+        'the truncated sentence with a fallback count reads '+JSON.stringify(counted));
+    const plain = sentence({complete:false});
+    check(plain.length===1 && plain[0]==='The log has no clean end marker. Take the log after the round ends. The replay holds 500 entities.',
+        'the fallback sentence changed: '+JSON.stringify(plain));
+    check(sentence({complete:true}).length===0, 'a complete log produced a warning');
+    check(JSON.stringify(truncationFields({complete:true}))==='{}', 'a complete log gained receipt fields');
+    check(JSON.stringify(truncationFields({truncated:true,endedAtMs:2000,reason:'no-end-marker'}))==='{"truncated":true,"endedAtMs":2000,"reason":"no-end-marker"}',
+        'the truncated receipt fields are '+JSON.stringify(truncationFields({truncated:true,endedAtMs:2000,reason:'no-end-marker'})));
+    console.log('PASS: the truncation sentence names the time and a complete log adds no receipt fields.');
+    const input = path.join(scratch,'truncated.rpt');
+    fs.writeFileSync(input,truncatedFixture());
+    const out = path.join(scratch,'truncated');
+    const result = run(tool,['convert',input,'--out',out,'--session','2','--node',whichNode()]);
+    const text = (result.stdout||'')+(result.stderr||'');
+    if (result.status===3 && /Arma 3 game folder not found/.test(text)) {
+        console.log('SKIP: no Arma 3 install was found, so the truncated conversion did not run.');
+        return;
+    }
+    check(result.status===0, 'the truncated conversion exited '+result.status+': '+text.slice(-400));
+    if (result.status!==0) return;
+    check(text.includes('The log ends at 00:00:02 without an end marker. The replay covers up to that time.'),
+        'the truncated conversion printed no end time: '+text.slice(-400));
+    const receipts = fs.readdirSync(out).filter(name=>name.endsWith('.pbo.json'));
+    check(receipts.length===1, 'the truncated conversion wrote '+receipts.length+' receipts');
+    if (receipts.length!==1) return;
+    const receipt = JSON.parse(fs.readFileSync(path.join(out,receipts[0]),'utf8'));
+    check(receipt.truncated===true, 'the receipt has no truncated flag: '+JSON.stringify(Object.keys(receipt)));
+    check(receipt.endedAtMs===2000, 'the receipt endedAtMs is '+receipt.endedAtMs);
+    check(receipt.reason==='no-end-marker', 'the receipt reason is '+receipt.reason);
+    check(receipt.sourceQuality && receipt.sourceQuality.truncated===true, 'the quality summary has no truncated flag');
+    console.log('PASS: a truncated log converts and its receipt names the end time and the reason.');
+}
+
+function whichNode() {
+    return process.execPath;
+}function finish() {
     if (failures>0) {
         console.error('FAILED: '+failures+' CLI parity check(s)');
         return 1;

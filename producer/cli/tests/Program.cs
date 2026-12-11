@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 
 namespace Bellum.Cli.Tests {
     // Game locator cases. Run by `dotnet test producer/cli/tests`, which builds
@@ -40,6 +42,9 @@ namespace Bellum.Cli.Tests {
                 Case("a malformed manifest falls back without throwing",delegate { InstallDirMalformed(area); });
                 Case("a library with a recorded install folder resolves",delegate { FindRenamedInstall(area); });
                 Case("flatpak and snap roots appear only when they exist",delegate { SteamRootsPlatform(area); });
+                Case("a truncated log ends at its last heartbeat",delegate { TruncationEndsAtHeartbeat(area); });
+                Case("a log cut before any heartbeat keeps the fallback",delegate { TruncationWithoutHeartbeat(area); });
+                Case("a complete log carries no truncation",delegate { TruncationComplete(area); });
             } finally {
                 string full=Path.GetFullPath(area);
                 string parent=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
@@ -343,6 +348,103 @@ namespace Bellum.Cli.Tests {
             Check(found.IndexOf(flatpak)<found.IndexOf(snap),"Snap must follow Flatpak");
             for (int i=0;i<found.Count;i++)
                 Check(found.IndexOf(found[i])==i,"a root is listed twice: "+found[i]);
+        }
+
+        // A recorder log in RPT form. The partial tail has no closing bracket, which
+        // is what a process stopped mid-batch leaves behind.
+        static string RecorderLog(string mode) {
+            var text=new StringBuilder();
+            long sequence=0;
+            var rows=new List<object[]>();
+            rows.Add(new object[]{"session",2,Chars("VR"),Chars("Truncation"),8192,new object[]{2026,12,11,19,59,0,0},0.5,true});
+            rows.Add(new object[]{"entity",0,0,0,1,Chars("Test subject"),Chars("B_Soldier_F"),true});
+            foreach (int at in new int[]{0,10000,10300})
+                rows.Add(new object[]{"rm",at,0,12000+at,12000,0,0,0,0,0,10000,0,0,0,10000,0,10000,0});
+            foreach (object[] row in rows)
+                text.Append("BAR1|").Append(FastReplayJson.Write(new object[]{sequence++,row})).Append('\n');
+            string partial="BAR1|"+FastReplayJson.Write(new object[]{sequence,new object[]{"batch",new object[]{new object[]{"rm",9999,0,1}}}});
+            if (mode=="complete") {
+                text.Append("19:59:10 \"BAR1|[").Append(sequence.ToString(CultureInfo.InvariantCulture)).Append(",[\"\"end\"\",11000,0]]\"\n");
+                text.Append("19:59:10 \"BELLUM_RECORDER_HEALTH|END|loss=[]\"\n");
+                return text.ToString();
+            }
+            if (mode=="truncated") {
+                text.Append("19:59:10 \"BELLUM_RECORDER_HEALTH|5000|queue=0|staged=0|loss=[]\"\n");
+                text.Append("19:59:10 \"BELLUM_RECORDER_HEALTH|10000|queue=0|staged=0|loss=[]\"\n");
+            }
+            text.Append(partial,0,partial.Length-9);
+            return text.ToString();
+        }
+
+        static object[] Chars(string value) {
+            var list=new List<object>();
+            foreach (char c in value) list.Add((int)c);
+            return list.ToArray();
+        }
+
+        // Decode then export, exactly as the CLI does, and return the export report.
+        static Dictionary<string,object> ExportReport(string area,string mode) {
+            string source=Path.Combine(area,mode+".rpt");
+            File.WriteAllText(source,RecorderLog(mode));
+            string decoded=Path.Combine(area,mode+"-decoded");
+            var converter=new ReplayConverter();
+            converter.Start(source,decoded);
+            converter.Finish();
+            string[] files=Directory.GetFiles(decoded,"*.aar.gz");
+            Check(files.Length==1,"the decoder wrote "+files.Length+" rounds");
+            var exporter=new MissionExporter();
+            exporter.Start(files[0],Path.Combine(area,mode+"-export"),String.Empty);
+            exporter.Finish();
+            var report=FastReplayJson.Read(File.ReadAllText(Path.Combine(exporter.Result,"export-report.json"))) as Dictionary<string,object>;
+            Check(report!=null,"the export report is not an object");
+            return report;
+        }
+
+        static Dictionary<string,object> Quality(Dictionary<string,object> report) {
+            var quality=report["sourceQuality"] as Dictionary<string,object>;
+            Check(quality!=null,"the report has no quality summary");
+            return quality;
+        }
+
+        static int Duration(Dictionary<string,object> report) {
+            return Convert.ToInt32(report["durationMs"],CultureInfo.InvariantCulture);
+        }
+
+        static string Chunk(string area,string mode) {
+            string[] files=Directory.GetFiles(Path.Combine(area,mode+"-export"),"0.sqf",SearchOption.AllDirectories);
+            foreach (string file in files)
+                if (file.IndexOf("chunks",StringComparison.Ordinal)>=0) return File.ReadAllText(file);
+            Check(false,"the export wrote no first chunk");
+            return String.Empty;
+        }
+
+        static void TruncationEndsAtHeartbeat(string area) {
+            Dictionary<string,object> report=ExportReport(area,"truncated");
+            Dictionary<string,object> quality=Quality(report);
+            Check(Object.Equals(quality["truncated"],true),"the truncated flag is missing");
+            Check(Convert.ToInt32(quality["endedAtMs"],CultureInfo.InvariantCulture)==10000,"endedAtMs is "+quality["endedAtMs"]);
+            Check(Object.Equals(quality["reason"],"no-end-marker"),"reason is "+quality["reason"]);
+            Check(Object.Equals(quality["complete"],false),"a truncated log reports a clean end");
+            Check(Duration(report)==10000,"the replay runs to "+report["durationMs"]+" not the heartbeat");
+            string chunk=Chunk(area,"truncated");
+            Check(chunk.IndexOf("10000",StringComparison.Ordinal)>=0,"the last state at the heartbeat is missing from the replay");
+            Check(chunk.IndexOf("10300",StringComparison.Ordinal)<0,"a state past the heartbeat reached the replay");
+        }
+
+        static void TruncationWithoutHeartbeat(string area) {
+            Dictionary<string,object> report=ExportReport(area,"nohealth");
+            Dictionary<string,object> quality=Quality(report);
+            Check(!quality.ContainsKey("truncated"),"a log without a heartbeat was marked truncated");
+            Check(!quality.ContainsKey("endedAtMs"),"a log without a heartbeat reported an end time");
+            Check(Duration(report)==10300,"the replay runs to "+report["durationMs"]+" not the last row");
+        }
+
+        static void TruncationComplete(string area) {
+            Dictionary<string,object> report=ExportReport(area,"complete");
+            Dictionary<string,object> quality=Quality(report);
+            Check(!quality.ContainsKey("truncated"),"a complete log carries a truncation field");
+            Check(Object.Equals(quality["complete"],true),"a complete log is not complete");
+            Check(Duration(report)==11000,"the replay runs to "+report["durationMs"]+" not the end row");
         }
 
         static string Rows(bool end,bool health) {
