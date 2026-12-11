@@ -88,8 +88,8 @@ and prints both paths. A packed mission input writes
 `recorded/YourMission.Terrain.pbo` beside the input, so the original file stays
 as it was. Add `--out <folder>` to pack into
 another folder, for example the server's `MPMissions`. After packing,
-`record` prints two destinations. The `Server mission folder:` line names the
-packed mission to upload to `MPMissions`. The `Client mission folder:` line
+`record` prints two destinations. The `Server mission file:` line names the
+packed mission to upload to `MPMissions`. The `Client missions folder:` line
 names the detected Arma 3 Missions folder. Add `--local` to copy the packed
 mission into that folder, and `--missions <folder>` to choose the folder
 yourself. Keep logging enabled on the server. The recorder writes to the server

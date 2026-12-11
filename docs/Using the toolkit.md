@@ -42,7 +42,7 @@ The .NET converter `drewski-replay` runs the same conversion as the app. It runs
 - Without `--out`, `convert` writes into `replays` beside the log and prints the path. A folder that cannot be created falls back to `./replays`.
 - Without `--out`, `record` writes an unpacked mission beside its folder. If that name is taken, the run writes into `recorded` beside the folder and prints both paths. A packed mission goes into `recorded` beside the input, so the original file stays. `--out` overrides both.
 - `record` accepts an unpacked mission folder or a packed `.pbo`. For a packed mission it reads the members with the mission PBO reader. It keeps `mission.sqm` binarized and unchanged. It refuses a mission that already carries a different recorder payload. It packs `<name>.pbo` under the original name.
-- After packing, `record` prints `Server mission folder:` and `Client mission folder:`. `--local` copies the packed mission into the detected Arma 3 Missions folder. `--missions <folder>` overrides that folder.
+- After packing, `record` prints `Server mission file:` and `Client missions folder:`. `--local` copies the packed mission into the detected Arma 3 Missions folder. `--missions <folder>` overrides that folder.
 - `replay` finds the Arma 3 missions folder, including the Proton prefix on Linux. `--missions` overrides the destination.
 - `install-replay` is the old name and still works.
 - `--game <path>` selects the Arma 3 installation for the animation files. `ARMA3_PATH` sets the same path once. Point it at a client installation: a dedicated-server package holds a different animation archive, and the converter cannot read it.
