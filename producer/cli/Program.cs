@@ -9,13 +9,18 @@ namespace Bellum.Cli {
         const string UsageText =
 @"Usage: drewski-replay <verb> [options]
 
-  decode         --input <recording> --output <directory> [--session <n>] [--recover]
-  convert        <recording|folder> [--out <directory>] [--game <path>] [--node <path>]
-                 [--session <n>] [--recover] [--bank <directory>]
-  record         <mission folder|mission.pbo> [--out <directory>] [--missions <directory>] [--local] [--node <path>]
-  prepare        <mission directory> <destination> [--node <path>]
-  install-replay <replay PBO> [destination] [--missions <directory>] [--node <path>]
-  --version      Print the tool version.";
+Workflow:
+  record         <mission folder|mission.pbo> [--out <folder>] [--missions <folder>] [--local] [--node <path>]
+  convert        <log|folder> [--out <folder>] [--game <path>] [--node <path>]
+                 [--session <n>] [--recover] [--bank <folder>]
+  replay         <replay PBO> [destination] [--missions <folder>] [--node <path>]
+
+Advanced:
+  decode         --input <recording> --output <folder> [--session <n>] [--recover]
+  prepare        <mission folder> <destination> [--node <path>]
+
+  --version      Print the tool version.
+  --help         Print this text.";
 
         static int Main(string[] args) {
             try { return Run(args); }
@@ -30,15 +35,17 @@ namespace Bellum.Cli {
         }
 
         static int Run(string[] args) {
-            if (args.Length==0) throw new CliException(Usage,"Choose a verb.");
+            if (args.Length==0) throw new CliException(Usage,"Choose a verb. Run --help to see the verbs.");
             string verb = args[0];
+            if (verb=="help" || verb=="--help" || verb=="-h") { Console.Out.WriteLine(UsageText); return Success; }
             if (verb=="--version" || verb=="-v") { Console.Out.WriteLine("drewski-replay "+ToolVersion()); return Success; }
             if (verb=="decode") return DecodeCommand(args);
             if (verb=="convert") return ConvertCommand(args);
             if (verb=="record") return RecordCommand(args);
             if (verb=="prepare") return PackCommand(args,"prepare");
-            if (verb=="install-replay") return InstallCommand(args);
-            throw new CliException(Usage,"Unknown verb: "+verb);
+            if (verb=="replay") return ReplayCommand(args,false);
+            if (verb=="install-replay") return ReplayCommand(args,true);
+            throw new CliException(Usage,"Unknown verb: "+verb+". Run --help to see the verbs.");
         }
 
         static int DecodeCommand(string[] args) {
@@ -51,9 +58,9 @@ namespace Bellum.Cli {
                 else if (name=="--output") output=Value(args,ref i,name);
                 else if (name=="--session") session=Session(args,ref i,name);
                 else if (name=="--recover") recover=true;
-                else throw new CliException(Usage,"Unknown option for decode: "+name);
+                else throw new CliException(Usage,"Unknown option for decode: "+name+". Run --help to see the options.");
             }
-            if (input==null || output==null) throw new CliException(Usage,"decode needs --input and --output.");
+            if (input==null || output==null) throw new CliException(Usage,"Give decode --input and --output.");
             Decoder.Run(input,output,session,recover);
             return Success;
         }
@@ -72,15 +79,15 @@ namespace Bellum.Cli {
                 else if (name=="--bank") bank=Value(args,ref i,name);
                 else if (name=="--session") session=Session(args,ref i,name);
                 else if (name=="--recover") recover=true;
-                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for convert: "+name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for convert: "+name+". Run --help to see the options.");
                 else positional.Add(args[i]);
             }
-            if (positional.Count>1) throw new CliException(Usage,"convert takes one recording or one folder.");
+            if (positional.Count>1) throw new CliException(Usage,"Give convert one log or one folder.");
             if (positional.Count==1) {
-                if (input!=null) throw new CliException(Usage,"Give the recording once, as a path or with --input.");
+                if (input!=null) throw new CliException(Usage,"Give the log once, as a path or with --input.");
                 input=positional[0];
             }
-            if (input==null) throw new CliException(Usage,"convert needs a recording or a folder of logs.");
+            if (input==null) throw new CliException(Usage,"Give convert a log or a folder of logs.");
             // The folder case picks the newest finished log; the ./replays default
             // keeps the ordinary Linux run free of extra arguments.
             if (output==null) output=Path.Combine(Environment.CurrentDirectory,"replays");
@@ -98,10 +105,10 @@ namespace Bellum.Cli {
                 else if (name=="--out" || name=="--output") outDir=Value(args,ref i,name);
                 else if (name=="--missions") missions=Value(args,ref i,name);
                 else if (name=="--local") local=true;
-                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for record: "+name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for record: "+name+". Run --help to see the options.");
                 else positional.Add(args[i]);
             }
-            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"record needs a mission folder or mission PBO, and optionally an output folder.");
+            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"Give record a mission folder or a mission PBO. Add --out to choose the output folder.");
             if (positional.Count==2) {
                 if (outDir!=null) throw new CliException(Usage,"Give the output folder once, as a path or with --out.");
                 outDir=positional[1];
@@ -109,23 +116,28 @@ namespace Bellum.Cli {
             return Recorder.Run(positional[0],outDir,node,missions,local);
         }
 
-        static int InstallCommand(string[] args) {
+        // replay copies a replay PBO into the missions folder. install-replay is the
+        // old name and still works, so an existing script keeps its step.
+        static int ReplayCommand(string[] args,bool oldName) {
+            if (oldName) Console.Out.WriteLine("install-replay is now replay.");
             string node=null,missions=null;
             var positional=new System.Collections.Generic.List<string>();
             for (int i=1;i<args.Length;i++) {
                 string name=Name(args[i]);
                 if (name=="--node") node=Value(args,ref i,name);
                 else if (name=="--missions") missions=Value(args,ref i,name);
-                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for install-replay: "+name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for replay: "+name+". Run --help to see the options.");
                 else positional.Add(args[i]);
             }
-            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"install-replay needs a replay PBO, and optionally a destination.");
-            if (positional.Count==2 && missions!=null) throw new CliException(Usage,"Give either a destination or --missions, not both.");
-            string destination=positional.Count==2 ? positional[1] : Missions.Find(missions);
+            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"Give replay a replay PBO. Add a destination folder when you need one.");
+            if (positional.Count==2 && missions!=null)
+                throw new CliException(Usage,"You named two destinations: "+positional[1]+" (positional) and "+missions+" (--missions). Quote a path that holds a space.");
+            string destination=positional.Count==2 ? Path.GetFullPath(positional[1]) : Missions.Find(missions);
+            Directory.CreateDirectory(destination);
             int code=Packer.Run("install",positional[0],destination,node);
             if (code==CliException.Success) {
-                Console.Out.WriteLine("Replay installed in "+Path.GetFullPath(destination));
-                Console.Out.WriteLine("Enable @DrewskiReplayMod in Arma 3 Launcher with the mod preset the recording used, then open Singleplayer > Scenarios.");
+                Console.Out.WriteLine("Replay folder: "+destination);
+                Console.Out.WriteLine("Enable @DrewskiReplayMod in the Arma 3 Launcher with the mod preset from the round. Then open Singleplayer > Scenarios.");
             }
             return code;
         }
@@ -136,10 +148,10 @@ namespace Bellum.Cli {
             for (int i=1;i<args.Length;i++) {
                 string name=Name(args[i]);
                 if (name=="--node") node=Value(args,ref i,name);
-                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for "+mode+": "+name);
+                else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for "+mode+": "+name+". Run --help to see the options.");
                 else positional.Add(args[i]);
             }
-            if (positional.Count!=2) throw new CliException(Usage,mode+" needs a source and a destination.");
+            if (positional.Count!=2) throw new CliException(Usage,"Give "+mode+" a mission folder and a destination.");
             return Packer.Run(mode,positional[0],positional[1],node);
         }
 
@@ -153,7 +165,7 @@ namespace Bellum.Cli {
             string argument=args[i];
             int equal=argument.IndexOf('=');
             if (equal>0) return argument.Substring(equal+1);
-            if (i+1>=args.Length) throw new CliException(Usage,"Missing a value for "+name);
+            if (i+1>=args.Length) throw new CliException(Usage,"Add a value for "+name+".");
             return args[++i];
         }
 
@@ -161,7 +173,7 @@ namespace Bellum.Cli {
             string text=Value(args,ref i,name);
             int session;
             if (!Int32.TryParse(text,NumberStyles.None,CultureInfo.InvariantCulture,out session) || session<0 || session>65535)
-                throw new CliException(Usage,"--session needs a number from 0 to 65535.");
+                throw new CliException(Usage,"Give --session a number from 0 to 65535.");
             return session;
         }
 
