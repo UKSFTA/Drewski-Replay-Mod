@@ -22,6 +22,7 @@ BR103_binPrefixes=createHashMap;
 {
     _x params ["_patch","_prefix","_marker","_stems"];
     if (isClass (configFile >> "CfgPatches" >> _patch)) then {BR103_crouch=true;};
+    private _miss="";
     {
         _x params ["_stem","_stemPatch"];
         if (_stemPatch=="" || {isClass (configFile >> "CfgPatches" >> _stemPatch)}) then {
@@ -29,12 +30,15 @@ BR103_binPrefixes=createHashMap;
                 if (((_x find _stem)==0) && {_x find _marker>=0} && {(_x find "_")<0}) then {
                     private _zero=(BR87_clips get _x) select 0;
                     private _generated=_prefix+(_zero select [0,count _zero-1]);
-                    // Take a family only when the pack ships it; never name a missing class.
-                    if (isClass (configFile >> "CfgMovesMaleSdr" >> (_generated+"0"))) then {BR103_binPrefixes set [_zero,_generated];};
+                    // Keep the family the file stored before the probe existed: a missing
+                    // class behaves like the old name, a present one is confirmed by config.
+                    BR103_binPrefixes set [_zero,_generated];
+                    if (!isClass (configFile >> "CfgMovesMaleSdr" >> (_generated+"0")) && {_miss==""}) then {_miss=_generated;};
                 };
             } forEach keys BR87_clips;
         };
     } forEach _stems;
+    if (_miss!="") then {diag_log format ["DREWSKI_POSEPACK|probe-miss=%1",_miss];};
 } forEach BRP_posePacks;
 
 BR96_nativeAnimate=BRP_fnc_animate;
