@@ -131,6 +131,7 @@ call compile preprocessFileLineNumbers "replay\missiles.sqf";
 call compile preprocessFileLineNumbers "replay\launcher-smoke.sqf";
 call compile preprocessFileLineNumbers "replay\whizz.sqf";
 call compile preprocessFileLineNumbers "replay\dust.sqf";
+call compile preprocessFileLineNumbers "replay\pause.sqf";
 call compile preprocessFileLineNumbers "replay\highlights.sqf";
 call compile preprocessFileLineNumbers "replay\studio-layout.sqf";
 call compile preprocessFileLineNumbers "replay\navigation.sqf";
@@ -141,6 +142,13 @@ call compile preprocessFileLineNumbers "replay\player.sqf";
 call compile preprocessFileLineNumbers "replay\pitch.sqf";
 call compile preprocessFileLineNumbers "replay\stance-time.sqf"; call compile preprocessFileLineNumbers "replay\layer116.sqf";
 call compile preprocessFileLineNumbers "replay\turret-pose.sqf";
+call compile preprocessFileLineNumbers "replay\warmup.sqf";
+// Read every page and prepare every chunk index before the first frame runs.
+BRP_status="Reading replay";
+call BRP_fnc_prebuildPages;
+BRP_status="Preparing replay";
+call BRP_fnc_prebuildChunks;
+call BRP_fnc_warmPass;
 
 {diag_log format ["Drewski Replay Mod: %1",_x];} forEach (BRP_manifest select 8);
 [] spawn {
@@ -206,13 +214,13 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             };
             BRP_profileRender=(diag_tickTime-_renderStart)*1000;
             private _fxStart=diag_tickTime;
-            {[_x] call BRP_fnc_effectEvent;} forEach BRP_pendingEffects;
+            call BRP_fnc_queueEffects;
             BRP_pendingEffects=[];
             call BRP_fnc_nativeShotFrame;
             call BRP_fnc_effectFrame;
             call BRP_fnc_engineAudioFrame;
             BRP_profileEffects=(diag_tickTime-_fxStart)*1000;
-            if (BRP_playing && {BRP_time >= BRP_duration}) then {BRP_playing = false; call BRP_fnc_pausedState;};
+            if (BRP_playing && {BRP_time >= BRP_duration}) then {[false] call BRP_fnc_pause; call BRP_fnc_poolClear;};
         };
     };
     [_dt] call BRP_fnc_cameraFrame;
@@ -222,5 +230,5 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
     [_frameStart,_frameGap] call BRP_fnc_profileFrame;
 }];
 BRP_drawEH = addMissionEventHandler ["Draw3D", {if (BRP_running && {!BRP_loading}) then {call BRP_fnc_drawHighlights;}; if (BRP_running && {!BRP_loading} && {count BRP_turretStreaks>0}) then {call BRP_fnc_drawTurretShots;}; if (BRP_running && {BRP_hud} && {!BRP_loading}) then {call BRP_fnc_labels;};}];
-addMissionEventHandler ["Ended", {BRP_running=false; call DRL_fnc_clear; camUseNVG false; call BRP_fnc_clearEffects; call BRP_fnc_clearSling; 0 fadeSound BRP_soundVolume; BRP_camera cameraEffect ["TERMINATE","BACK"]; camDestroy BRP_camera;}];
+addMissionEventHandler ["Ended", {BRP_running=false; call BRP_fnc_poolClear; call DRL_fnc_clear; camUseNVG false; call BRP_fnc_clearEffects; call BRP_fnc_clearSling; 0 fadeSound BRP_soundVolume; BRP_camera cameraEffect ["TERMINATE","BACK"]; camDestroy BRP_camera;}];
 

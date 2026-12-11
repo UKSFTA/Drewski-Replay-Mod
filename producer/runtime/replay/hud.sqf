@@ -51,7 +51,7 @@ BRP_fnc_buildHud = {
                 _button ctrlAddEventHandler ["LBSelChanged",{private _i=_this select 1; if (_i>=0 && {_i<count BRP_rates}) then {BRP_rate=BRP_rates select _i;};}];
             } else {_button ctrlAddEventHandler ["ButtonClick",_action];}; _button ctrlCommit 0;
         } forEach [
-            ["Play / pause",{BRP_playing=!BRP_playing; call BRP_fnc_pausedState;}],
+            ["Play / pause",{[!BRP_playing] call BRP_fnc_pause;}],
             ["Playback rate",{}],
             ["+",{[0.5] call BRP_fnc_zoomTimeline;}],
             ["-",{[2] call BRP_fnc_zoomTimeline;}],

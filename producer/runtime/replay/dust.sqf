@@ -1,9 +1,11 @@
-// Vehicle dust from the engine's own tables. A vehicle declares no dust key;
-// the engine selects CfgDustEffectsCar or CfgDustEffectsTank in data_f.pbo by
-// entity type, then picks the side entry for the surface type. Those tables
-// name CfgCloudlets wrappers (LDustEffects, LDirtEffectsBig, ...), whose
-// children name the particle class. Nothing per vehicle or per mod is fixed.
+// Vehicle dust prefers the class's own leftDustEffects and rightDustEffects
+// arrays, then the engine's CfgDustEffectsCar and CfgDustEffectsTank tables by
+// entity type. Those tables and arrays name CfgCloudlets wrappers (LDustEffects,
+// LDirtEffectsBig, ...), whose children name the particle class. A mod that
+// customises its dust declares the arrays on its own class, so reading them
+// respects the mod without naming it.
 BRP_dust=true; BRP_dustSources=[]; BRP_dustState=createHashMap; BRP_dustPairs=createHashMap;
+BRP_dustVehicle=createHashMap;
 BRP_dustWarned=false;
 BRP_fnc_dustType={
     params ["_wrapper"];
@@ -40,6 +42,42 @@ BRP_fnc_dustPair={
     } forEach ["Left","Right"];
     if ((_pair select 0)!="" || {(_pair select 1)!=""}) then {BRP_dustPairs set [_key,_pair];};
     _pair
+};
+BRP_fnc_dustVehiclePair={
+    params ["_vehicle","_surface"];
+    private _class=typeOf _vehicle;
+    private _arrays=BRP_dustVehicle getOrDefault [_class,[]];
+    if (count _arrays==0) then {
+        private _cfg=configOf _vehicle;
+        // configOf resolves inherited arrays, so a mod's own class wins.
+        private _read={
+            params ["_classCfg","_key"];
+            private _map=createHashMap;
+            if (isArray (_classCfg >> _key)) then {
+                {
+                    // The engine takes the first entry for a surface.
+                    private _entryKey=toLower (_x select 0);
+                    if (count _x>=2 && {!(_entryKey in _map)}) then {_map set [_entryKey,_x select 1];};
+                } forEach getArray (_classCfg >> _key);
+            };
+            _map
+        };
+        _arrays=[[_cfg,"leftDustEffects"] call _read,[_cfg,"rightDustEffects"] call _read];
+        BRP_dustVehicle set [_class,_arrays];
+    };
+    private _left=_arrays select 0;
+    private _right=_arrays select 1;
+    // Neither array declared: the caller keeps the engine table path.
+    if (count _left==0 && {count _right==0}) exitWith {[]};
+    _surface=toLower _surface;
+    // An unmatched surface falls back to Default, as the engine does.
+    private _pick={
+        params ["_map","_lookup"];
+        private _wrapper=_map getOrDefault [_lookup,""];
+        if (_wrapper=="") then {_wrapper=_map getOrDefault ["default",""];};
+        if (_wrapper!="") then {[_wrapper] call BRP_fnc_dustType} else {""}
+    };
+    [[_left,_surface] call _pick,[_right,_surface] call _pick]
 };
 // Rear contact point from the engine memory point when it is a selection,
 // otherwise from the model bounding box.
@@ -80,7 +118,8 @@ BRP_fnc_dustFrame={
                     private _surface=surfaceType (ASLToAGL _now);
                     if (_surface select [0,1]=="#" && {count _surface>1}) then {_surface=_surface select [1];};
                     private _table=if (_vehicle isKindOf "Tank") then {"CfgDustEffectsTank"} else {"CfgDustEffectsCar"};
-                    private _pair=[_table,_surface] call BRP_fnc_dustPair;
+                    private _pair=[_vehicle,_surface] call BRP_fnc_dustVehiclePair;
+                    if (count _pair==0) then {_pair=[_table,_surface] call BRP_fnc_dustPair;};
                     for "_side" from 0 to 1 do {
                         private _type=_pair select _side;
                         if (_type!="" && {count BRP_dustSources<8}) then {
