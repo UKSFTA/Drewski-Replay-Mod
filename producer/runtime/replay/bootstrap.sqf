@@ -212,7 +212,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             };
             BRP_profileRender=(diag_tickTime-_renderStart)*1000;
             private _fxStart=diag_tickTime;
-            {[_x] call BRP_fnc_effectEvent;} forEach BRP_pendingEffects;
+            call BRP_fnc_queueEffects;
             BRP_pendingEffects=[];
             call BRP_fnc_nativeShotFrame;
             call BRP_fnc_effectFrame;
