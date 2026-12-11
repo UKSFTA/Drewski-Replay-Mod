@@ -71,7 +71,18 @@ try {
     $null = New-Item -ItemType SymbolicLink -Path (Join-Path $linked 'bellum') -Target $outside
     Expect-Rejection $linked 'redirects elsewhere'
 
-    Write-Output 'PASS: preview list, install, payload bytes, idempotent reinstall, no backslash paths, case-fold refusal, customized file protection, redirected folder refusal.'
+    # Every shipped payload digest must be in the list, or the next payload
+    # revision rejects missions installed at this one as customized.
+    $known = Get-Content -Raw -LiteralPath (Join-Path (Join-Path $PSScriptRoot '..') 'upgrade-hashes.json') | ConvertFrom-Json
+    $missing = @()
+    foreach ($entry in $known.PSObject.Properties) {
+        $file = Join-Path (Join-Path (Join-Path $PSScriptRoot '..') 'payload\bellum') $entry.Name
+        $digest = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($digest -notin $entry.Value) { $missing += $entry.Name }
+    }
+    if ($missing.Count) { throw ('upgrade-hashes.json is missing the current digest for: ' + ($missing -join ', ')) }
+
+    Write-Output 'PASS: preview list, install, payload bytes, idempotent reinstall, no backslash paths, case-fold refusal, customized file protection, redirected folder refusal, upgrade hashes current.'
 } finally {
     $full = [IO.Path]::GetFullPath($area)
     if ([IO.Path]::GetDirectoryName($full).TrimEnd([IO.Path]::DirectorySeparatorChar) -eq $parent.TrimEnd([IO.Path]::DirectorySeparatorChar) -and [IO.Path]::GetFileName($full) -match '^Drewski-recorder-linux-[0-9a-f]{32}$') {
