@@ -18,7 +18,7 @@ namespace Bellum.Cli {
             if (explicitPath!=null && explicitPath.Length>0) {
                 string chosen=Path.GetFullPath(explicitPath);
                 if (!Directory.Exists(chosen))
-                    throw new CliException(CliException.NotFound,"Choose the Arma 3 missions folder. Not found: "+chosen);
+                    throw new CliException(CliException.NotFound,"Arma 3 missions folder not found: "+chosen+". Check the path and run the command again.");
                 return chosen;
             }
             List<string> candidates=Candidates(steamRoots);
@@ -29,9 +29,9 @@ namespace Bellum.Cli {
             string proton=Proton(candidates);
             string windows=Windows();
             throw new CliException(CliException.NotFound,
-                "No Arma 3 missions folder was detected. Tried: "+
+                "No Arma 3 missions folder was found. Tried: "+
                 (OperatingSystem.IsWindows() ? windows+", "+proton : proton+", "+windows)+
-                ". Use --missions <folder> when your game keeps them elsewhere.");
+                ". Use --missions <folder> to name the folder yourself.");
         }
 
         public static List<string> Candidates(string[] steamRoots) {

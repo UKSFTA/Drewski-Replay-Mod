@@ -19,12 +19,12 @@ namespace Bellum.Cli {
             long malformed=0;
             foreach (Round round in rounds) malformed+=Malformed(round.File);
             if (malformed>0)
-                throw new CliException(CliException.Failure,"The decoder reported "+malformed.ToString(CultureInfo.InvariantCulture)+" malformed row(s). Keep the original recording.");
+                throw new CliException(CliException.Failure,"The decoder reported "+malformed.ToString(CultureInfo.InvariantCulture)+" malformed rows. Keep the original log.");
         }
 
         public static List<Round> Decode(string input,string output,int session,bool recover) {
             string source=Path.GetFullPath(input);
-            if (!File.Exists(source)) throw new CliException(CliException.NotFound,"Choose a recording file. Not found: "+source);
+            if (!File.Exists(source)) throw new CliException(CliException.NotFound,"Recording not found: "+source+". Choose a log file and run convert again.");
             string destination=Path.GetFullPath(output);
             var converter=new ReplayConverter();
             converter.RecoverDamagedRows=recover;
@@ -38,7 +38,7 @@ namespace Bellum.Cli {
             Array.Sort(files,StringComparer.Ordinal);
             foreach (string file in files) {
                 string name=Path.GetFileName(file);
-                if (!RoundName.IsMatch(name)) throw new FormatException("Unrecognized session filename from decoder.");
+                if (!RoundName.IsMatch(name)) throw new FormatException("The decoder wrote an unknown file name: "+name+". Report this defect.");
                 rounds.Add(new Round(Number(name),file));
             }
             rounds.Sort(delegate(Round left,Round right) { return left.Number.CompareTo(right.Number); });

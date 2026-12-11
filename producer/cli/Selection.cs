@@ -16,7 +16,7 @@ namespace Bellum.Cli {
         public static string Resolve(string input) {
             string path=Path.GetFullPath(input);
             if (Directory.Exists(path)) return Newest(path);
-            if (!File.Exists(path)) throw new CliException(CliException.NotFound,"Choose a recording file or a folder of logs. Not found: "+path);
+            if (!File.Exists(path)) throw new CliException(CliException.NotFound,"Not found: "+path+". Choose a log file or a folder of logs.");
             return path;
         }
 
@@ -45,7 +45,7 @@ namespace Bellum.Cli {
             foreach (string file in Directory.GetFiles(directory))
                 if (IsPlain(file)) files.Add(file);
             if (files.Count==0)
-                throw new CliException(CliException.NotFound,"No .rpt, .log or .txt file in "+directory+".");
+                throw new CliException(CliException.NotFound,"No log in "+directory+". Add a .rpt, .log or .txt file and run convert again.");
             files.Sort(delegate(string left,string right) {
                 int order=File.GetLastWriteTimeUtc(right).CompareTo(File.GetLastWriteTimeUtc(left));
                 return order!=0 ? order : String.CompareOrdinal(right,left);
@@ -66,7 +66,7 @@ namespace Bellum.Cli {
                     : !end ? "no end row" : "no health marker";
                 parts.Add(Path.GetFileName(files[i])+" has "+missing);
             }
-            return "No finished recording in "+directory+": "+String.Join(", ",parts.ToArray())+". A finished log holds a BAR1|[n,[\"end\" row and "+HealthMarker+".";
+            return "No finished log in "+directory+": "+String.Join(", ",parts.ToArray())+". A finished log holds a BAR1 end row and "+HealthMarker+".";
         }
 
         static void Status(string file,out bool end,out bool health) {

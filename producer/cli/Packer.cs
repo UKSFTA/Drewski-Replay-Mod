@@ -10,7 +10,7 @@ namespace Bellum.Cli {
             string target=Path.GetFullPath(destination);
             bool folder=mode=="prepare" || mode=="record";
             if (folder ? !Directory.Exists(source) : !File.Exists(source))
-                throw new CliException(CliException.NotFound,"Not found: "+source);
+                throw new CliException(CliException.NotFound,"Not found: "+source+". Check the path and run the command again.");
             string executable=HostTools.Node(node);
             string script=HostTools.Scripts("mission-files.cjs");
             int exitCode=HostTools.Run(executable,new string[]{script,mode,source,target});
