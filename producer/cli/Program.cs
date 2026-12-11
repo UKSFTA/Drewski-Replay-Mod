@@ -88,11 +88,45 @@ Advanced:
                 input=positional[0];
             }
             if (input==null) throw new CliException(Usage,"Give convert a log or a folder of logs.");
-            // The folder case picks the newest finished log; the ./replays default
-            // keeps the ordinary Linux run free of extra arguments.
-            if (output==null) output=Path.Combine(Environment.CurrentDirectory,"replays");
-            Converter.Run(Selection.Resolve(input),output,game,node,session,recover,bank);
+            string recording=Selection.Resolve(input);
+            // The folder case picks the newest finished log. A run without --out
+            // keeps the replays beside the input, not in the caller's folder.
+            output=output==null ? Beside(input) : Path.GetFullPath(output);
+            Directory.CreateDirectory(output);
+            Console.Out.WriteLine("Output folder: "+output);
+            Converter.Run(recording,output,game,node,session,recover,bank);
             return Success;
+        }
+
+        // A default output folder sits beside the input, so a plain run names
+        // the log and nothing else. A folder the tool cannot write falls back
+        // to the caller's folder, because a conversion with no output is useless.
+        static string Beside(string input) {
+            string full=Path.GetFullPath(input);
+            string parent=Directory.Exists(full) ? full : Path.GetDirectoryName(full);
+            string wanted=Path.Combine(parent,"replays");
+            string fallback=Path.Combine(Environment.CurrentDirectory,"replays");
+            if (Writable(wanted)) return Path.GetFullPath(wanted);
+            Console.Out.WriteLine("Cannot write to "+wanted+". Using "+fallback+" instead.");
+            Directory.CreateDirectory(fallback);
+            return Path.GetFullPath(fallback);
+        }
+
+        // Proves the folder can take a file before the conversion starts.
+        static bool Writable(string folder) {
+            try {
+                Directory.CreateDirectory(folder);
+                string probe=Path.Combine(folder,"write-probe-"+Guid.NewGuid().ToString("N"));
+                File.WriteAllText(probe,"x");
+                File.Delete(probe);
+                return true;
+            } catch (IOException) {
+                return false;
+            } catch (UnauthorizedAccessException) {
+                return false;
+            } catch (ArgumentException) {
+                return false;
+            }
         }
 
         static int RecordCommand(string[] args) {

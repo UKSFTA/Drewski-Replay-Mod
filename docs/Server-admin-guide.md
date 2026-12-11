@@ -73,7 +73,7 @@ or an already packed mission.
 
 ```
 drewski-replay record /srv/arma/YourMission.Terrain
-drewski-replay record /srv/arma/YourMission.Terrain.pbo --out /srv/arma/dist
+drewski-replay record /srv/arma/YourMission.Terrain.pbo
 ```
 
 For a packed mission, `record` reads the members with the same PBO reader that
@@ -82,8 +82,10 @@ result under the original name, so keep the terrain suffix. It does not read or
 rewrite `mission.sqm`: that member stays binarized. A mission that already
 carries a different recorder payload is refused.
 
-The packed mission goes to `dist` beside the input. Add `--out <folder>` to pack
-into another folder, for example the server's `mpmissions`. After packing,
+A mission folder input writes `YourMission.Terrain.pbo` beside that folder. A
+packed mission input writes `recorded/YourMission.Terrain.pbo` beside the
+input, so the original file stays as it was. Add `--out <folder>` to pack into
+another folder, for example the server's `MPMissions`. After packing,
 `record` prints two destinations. The `Server mission folder:` line names the
 packed mission to upload to `MPMissions`. The `Client mission folder:` line
 names the detected Arma 3 Missions folder. Add `--local` to copy the packed
@@ -118,8 +120,11 @@ drewski-replay convert /srv/arma/logs
 ```
 
 A folder input picks the newest log that holds both end markers of a finished
-round. The converter writes one replay PBO per round. It writes a `.pbo.json`
-receipt beside the replay, in `./replays` unless you pass `--out`. The
+round. The converter writes one replay PBO per round, and a `.pbo.json` receipt
+beside each one. Without `--out`, both go into `replays` beside the log. The
+command above writes into `/srv/arma/logs/replays` and prints that path. If the
+tool cannot create the folder, it uses `./replays` and says so. Add
+`--out <folder>` to write somewhere else. The
 converter finds an Arma 3 client installation on its own. Set `ARMA3_PATH` or
 `--game <path>` to choose one. Add `--node <path>` when Node is not on `PATH`.
 

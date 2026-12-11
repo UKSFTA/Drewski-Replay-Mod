@@ -35,7 +35,7 @@ namespace Bellum.Cli {
                 Delete(payload);
             }
             string target=destination==null || destination.Length==0
-                ? Path.Combine(Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)),"dist")
+                ? Parent(root)
                 : Path.GetFullPath(destination);
             if (HostTools.Run(executable,new string[]{script,"record",root,target})!=0)
                 throw new CliException(CliException.Failure,"The recorder is installed, but the mission did not pack. Correct the cause above and run record again.");
@@ -52,8 +52,9 @@ namespace Bellum.Cli {
             string executable=HostTools.Node(node);
             string script=HostTools.Scripts("mission-files.cjs");
             string name=Path.GetFileNameWithoutExtension(file);
+            // A repack keeps the original name, so it cannot sit beside the input.
             string target=destination==null || destination.Length==0
-                ? Path.Combine(Path.GetDirectoryName(file),"dist")
+                ? Path.Combine(Path.GetDirectoryName(file),"recorded")
                 : Path.GetFullPath(destination);
             string area=Path.Combine(Path.GetTempPath(),"DrewskiReplay-Packed-"+Guid.NewGuid().ToString("N"));
             string root=Path.Combine(area,name);
@@ -185,6 +186,14 @@ namespace Bellum.Cli {
             if (Existing(full,"mission.sqm")==null)
                 throw new CliException(CliException.NotFound,"This folder has no mission.sqm file. Choose the mission folder itself.");
             return Path.GetFullPath(full);
+        }
+
+        // The default output folder for an unpacked mission is the folder that
+        // holds it, so the packed mission appears beside its Eden source.
+        static string Parent(string folder) {
+            string full=Path.GetFullPath(folder.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+            string parent=Path.GetDirectoryName(full);
+            return parent==null || parent.Length==0 ? full : parent;
         }
 
         // Writes the embedded payload into a temporary folder, which the caller

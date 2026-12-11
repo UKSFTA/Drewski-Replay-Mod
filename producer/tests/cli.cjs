@@ -190,6 +190,7 @@ function suite(tool, cliExtra, scratch, required) {
     selection(tool, scratch);
     record(tool, scratch);
     recordPbo(tool, scratch);
+    defaults(tool, scratch);
     return finish();
 }
 
@@ -377,10 +378,10 @@ function record(tool, scratch) {
     const mission = path.join(area,'RecorderSmoke.VR');
     fs.mkdirSync(area,{recursive:true});
     fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
-    const result = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const result = run(tool,['record',mission,'--node',whichNode()]);
     const text = (result.stdout||'')+(result.stderr||'');
     check(result.status===0, 'record exited '+result.status+': '+text.slice(-400));
-    const pbo = path.join(area,'dist','RecorderSmoke.VR.pbo');
+    const pbo = path.join(area,'RecorderSmoke.VR.pbo');
     check(fs.existsSync(pbo), 'record wrote no mission PBO');
     if (fs.existsSync(pbo)) {
         const members = openPbo(pbo).map(entry=>entry.name);
@@ -392,12 +393,12 @@ function record(tool, scratch) {
         'record did not add the startup hook: '+init.slice(0,80));
     const backups = path.join(area,'.drewski-replay-backups','RecorderSmoke.VR');
     check(fs.existsSync(backups) && fs.readdirSync(backups).length===1, 'record wrote no backup folder');
-    const again = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const again = run(tool,['record',mission,'--node',whichNode()]);
     check(again.status===0, 'a second record exited '+again.status);
     check(/Recorder is already installed/.test(again.stdout||''),
         'a second record reinstalled the payload: '+(again.stdout||'').slice(-300));
     fs.appendFileSync(path.join(mission,'bellum','wire.sqf'),'// local edit\n');
-    const refused = run(tool,['record',mission,'--out',path.join(area,'dist'),'--node',whichNode()]);
+    const refused = run(tool,['record',mission,'--node',whichNode()]);
     check(refused.status===4, 'a customized recorder file exited '+refused.status+', expected 4');
     check(/its own bellum\\wire\.sqf/.test(refused.stderr||''),
         'the customized file is not named: '+refused.stderr);
@@ -461,6 +462,64 @@ function recordPbo(tool, scratch) {
     check(fs.existsSync(path.join(missions,'Packed.Altis.pbo')), 'record --local copied no mission');
     check((local.stdout||'').includes(missions), 'record --local did not print the client folder: '+(local.stdout||''));
     console.log('PASS: record reads a packed mission, refuses a missing or different payload, and copies with --local.');
+}
+
+// The four default output shapes. A run with no --out writes beside the input,
+// so the caller names one path and gets the output next to it.
+function defaults(tool, scratch) {
+    const area = path.join(scratch,'defaults');
+    const logs = path.join(area,'logs');
+    fs.mkdirSync(logs,{recursive:true});
+    fs.writeFileSync(path.join(logs,'finished.rpt'),finishedFixture());
+    const beside = path.join(logs,'replays');
+    const fileRun = run(tool,['convert',path.join(logs,'finished.rpt')]);
+    const fileText = (fileRun.stdout||'')+(fileRun.stderr||'');
+    check(fileRun.status===0 || /Arma 3 game folder not found/.test(fileText),
+        'convert of a log exited '+fileRun.status+': '+fileText.slice(-300));
+    check(fileText.includes('Output folder: '+beside), 'convert named no folder beside the log: '+fileText.slice(0,200));
+    check(fs.existsSync(beside), 'convert wrote no replays folder beside the log');
+    const folderRun = run(tool,['convert',logs]);
+    const folderText = (folderRun.stdout||'')+(folderRun.stderr||'');
+    check(folderText.includes('Output folder: '+beside), 'convert named no folder inside the input folder: '+folderText.slice(0,200));
+    const mission = path.join(area,'Defaults.VR');
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
+    const folderRecord = run(tool,['record',mission,'--node',whichNode()]);
+    check(folderRecord.status===0, 'record of a folder exited '+folderRecord.status+': '+((folderRecord.stdout||'')+(folderRecord.stderr||'')).slice(-300));
+    check(fs.existsSync(path.join(area,'Defaults.VR.pbo')), 'record wrote no mission beside the folder');
+    check(!fs.existsSync(path.join(area,'dist')), 'record created a dist folder');
+    const pboRecord = run(tool,['record',path.join(area,'Defaults.VR.pbo'),'--node',whichNode()]);
+    check(pboRecord.status===0, 'record of a packed mission exited '+pboRecord.status+': '+((pboRecord.stdout||'')+(pboRecord.stderr||'')).slice(-300));
+    const recorded = path.join(area,'recorded','Defaults.VR.pbo');
+    check(fs.existsSync(recorded), 'record wrote no packed mission into recorded');
+    check(fs.existsSync(path.join(area,'Defaults.VR.pbo')), 'record overwrote the input mission');
+    console.log('PASS: convert and record write beside the input when --out is absent.');
+    fallback(tool, area);
+}
+
+// An input folder the tool cannot write falls back to ./replays and says so in
+// one line. A privileged account writes anywhere, so that host skips the case.
+function fallback(tool, area) {
+    const logs = path.join(area,'readonly');
+    const cwd = path.join(area,'cwd');
+    fs.mkdirSync(logs,{recursive:true});
+    fs.mkdirSync(cwd,{recursive:true});
+    fs.writeFileSync(path.join(logs,'finished.rpt'),finishedFixture());
+    fs.chmodSync(logs,0o555);
+    let writable = true;
+    try { fs.writeFileSync(path.join(logs,'probe'),'x'); fs.unlinkSync(path.join(logs,'probe')); }
+    catch (error) { writable = false; }
+    if (writable) {
+        fs.chmodSync(logs,0o755);
+        console.log('SKIP: this account writes into a read-only folder, so the fallback did not run.');
+        return;
+    }
+    const result = spawnSync(tool,['convert',path.join(logs,'finished.rpt')],{encoding:'utf8',cwd});
+    fs.chmodSync(logs,0o755);
+    const text = (result.stdout||'')+(result.stderr||'');
+    check(text.includes('Cannot write to '+path.join(logs,'replays')), 'the fallback named no refused folder: '+text.slice(0,300));
+    check(text.includes('Output folder: '+path.join(cwd,'replays')), 'the fallback used no folder in the caller folder: '+text.slice(0,300));
+    check(fs.existsSync(path.join(cwd,'replays')), 'the fallback wrote no replays folder');
+    console.log('PASS: an unwritable input folder falls back to ./replays and says so.');
 }
 
 function whichNode() {
