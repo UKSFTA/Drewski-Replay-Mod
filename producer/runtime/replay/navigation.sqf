@@ -18,23 +18,23 @@ BRP_fnc_controlGuide={
         };
         _top=_top+0.027;
     } forEach [
-        ["PLAYBACK",""],["Tab / H","Open or close menus / show or hide HUD"],
-        ["Space","Play or pause"],["Left / Right","Seek 15 seconds back or forward"],
-        ["Timeline","Drag to seek. Scroll or use + / - to zoom. Fit shows all."],
+        ["PLAYBACK",""],["Tab / H","Open or close the menus. Show or hide the HUD."],
+        ["Space","Play or pause."],["Left / Right","Seek 15 seconds back or forward."],
+        ["Timeline","Drag to seek. Scroll or press + or - to zoom. Fit shows the whole round."],
         ["Playback rate","Choose 10%, 25%, 50%, 1x, 2x or 4x."],
-        ["CAMERA",""],["Mouse / hold RMB","Look around / orbit a ground point in free camera"],
-        ["WASD / Q / Z","Move / up / down. Hold left Shift for speed."],
-        ["Click a label / F","Select a subject / toggle following the selection"],
-        ["Players list","Double-click to follow. Jump moves once. Back restores view."],
-        ["G / J","Cycle gun / vehicle mounts. WASD and Q/Z adjust offset."],
-        ["K / M","Shoulder camera / return to free camera"],
-        ["1 / 2 then wheel","Adjust speed / field of view"],
-        ["3 / 4 then wheel","Adjust movement acceleration / look smoothing"],
-        ["Vehicle mount","Wheel always adjusts field of view."],
-        ["VIEW AND LIGHTING",""],["F9 / F10","Toggle bullet highlights / grenade arcs"],
-        ["V / R","Toggle night vision / restore recorded time"],
-        ["HUD hidden + click","Cycle looks when portrait lights are on"],
-        ["Text and lists","Type in search and date fields. Arrow keys navigate lists."]
+        ["CAMERA",""],["Mouse / hold RMB","Look around. Hold RMB to orbit a ground point."],
+        ["WASD / Q / Z","Move, rise or sink. Hold left Shift for more speed."],
+        ["Click a label / F","Select a player. Press F to follow the selected player."],
+        ["Players list","Double-click a player to follow. Jump moves once. Back restores the view."],
+        ["G / J","Cycle gun or vehicle mounts. WASD and Q or Z adjust the offset."],
+        ["K / M","K selects the shoulder camera. M returns to the free camera."],
+        ["1 / 2 then wheel","Press 1 or 2, then turn the wheel to adjust speed or field of view."],
+        ["3 / 4 then wheel","Press 3 or 4, then turn the wheel to adjust movement or look smoothing."],
+        ["Vehicle mount","The wheel always adjusts the field of view."],
+        ["VIEW AND LIGHTING",""],["F9 / F10","Toggle bullet highlights or grenade arcs."],
+        ["V / R","Toggle night vision or restore the recorded time."],
+        ["HUD hidden + click","Click to cycle looks when the portrait lights are on."],
+        ["Text and lists","Type in the search and date fields. Use the arrow keys in lists."]
     ];
     _d setVariable ["BRP_helpControls",_controls];
 };
@@ -42,7 +42,7 @@ BRP_fnc_navGo={
     params ["_id",["_follow",false]];
     if (BRP_loading || {BRP_seekTarget>=0}) exitWith {BRP_navMessage="Wait for the timeline to finish loading.";};
     private _o=BRP_actors getOrDefault [_id,objNull];
-    if (isNull _o) exitWith {BRP_navMessage="This player is not present at this replay time.";};
+    if (isNull _o) exitWith {BRP_navMessage="This player is not in the replay at this time.";};
     private _c=BRP_context getOrDefault [_id,[]];
     if (count _c!=6 || {count (_c select 1)<8} || {!((_c select 1) select 7)}) exitWith {};
     BRP_navHistory pushBack [+BRP_camPos,BRP_yaw,BRP_pitch,BRP_fov];
@@ -67,7 +67,7 @@ BRP_fnc_navGo={
     BRP_fov=0.75; BRP_fovTarget=0.75;
     BRP_follow=if (_follow) then {_id} else {-1}; BRP_followLast=if (_follow) then {getPosASLVisual _o} else {[]};
     BRP_navSelected=_id;
-    BRP_navMessage=format ["%1 %2. WASD or M returns to free camera.",if (_follow) then {"Following"} else {"Jumped to"},(_c select 1) select 4];
+    BRP_navMessage=format ["%1 %2. M returns to the free camera.",if (_follow) then {"Following"} else {"Jumped to"},(_c select 1) select 4];
 };
 BRP_fnc_navBack={
     if (count BRP_navHistory==0) exitWith {};
@@ -106,11 +106,11 @@ BRP_fnc_navigationUI={
     private _status=["RscText",1054,"",0.382,0.033,0.155,0.026] call _make; _status ctrlSetTextColor [0.65,0.78,0.8,1];
     private _free=["RscButton",1055,"Manual [M]",0.541,0.032,0.088,0.029] call _make;
     _free ctrlSetTooltip "Return to the free camera";
-    _free ctrlAddEventHandler ["ButtonClick",{ call BRP_fnc_freeCamera; BRP_followLast=[]; BRP_navMessage="Free camera. WASD / Q Z to move.";}];
+    _free ctrlAddEventHandler ["ButtonClick",{ call BRP_fnc_freeCamera; BRP_followLast=[]; BRP_navMessage="Free camera. Use WASD to move. Press Q to rise and Z to sink.";}];
     private _panel=["RscText",1000,"",0.025,0.09,0.29,0.572] call _make; _panel ctrlSetBackgroundColor [0.018,0.027,0.033,0.96];
     private _title=["RscText",1001,"PLAYERS",0.037,0.101,0.21,0.027] call _make; _title ctrlSetTextColor [0.55,0.86,0.82,1];
     private _refresh=["RscButton",1002,"Refresh",0.248,0.103,0.055,0.025] call _make;
-    _refresh ctrlSetTooltip "Re-sort by current camera distance. Order stays steady while selecting a player.";
+    _refresh ctrlSetTooltip "Sort again by the distance from the camera. The order stays steady while you select a player.";
     _refresh ctrlAddEventHandler ["ButtonClick",{private _d=ctrlParent (_this select 0); _d setVariable ["BRP_navNext",0]; _d setVariable ["BRP_navForce",true];}];
     ["RscText",1012,"Search",0.037,0.14,0.065,0.03] call _make;
     private _search=["RscEdit",1003,BRP_navSearch,0.105,0.14,0.198,0.03] call _make; _search ctrlSetTooltip "Search player name. Clear this field to show everyone.";
@@ -119,10 +119,10 @@ BRP_fnc_navigationUI={
     {_sort lbAdd _x;} forEach ["Closest to camera","Player name"]; _sort lbSetCurSel BRP_navSort;
     _sort ctrlAddEventHandler ["LBSelChanged",{BRP_navSort=_this select 1;private _d=ctrlParent (_this select 0);_d setVariable ["BRP_navNext",0];_d setVariable ["BRP_navForce",true];}];
     private _dead=["RscButton",1005,"Living only",0.21,0.18,0.093,0.028] call _make;
-    _dead ctrlSetTooltip "Include recorded dead player bodies as well as living/downed players.";
+    _dead ctrlSetTooltip "Show dead players as well as living and downed players.";
     _dead ctrlAddEventHandler ["ButtonClick",{BRP_navDead=!BRP_navDead;(ctrlParent (_this select 0)) setVariable ["BRP_navNext",0];}];
     private _list=["RscListbox",1006,"",0.037,0.219,0.266,0.205] call _make;
-    _list ctrlSetBackgroundColor [0.025,0.04,0.048,1]; _list ctrlSetTooltip "Select a player, then Jump or Follow. Double-click jumps and follows. Distance is from your camera.";
+    _list ctrlSetBackgroundColor [0.025,0.04,0.048,1]; _list ctrlSetTooltip "Select a player, then press Jump or Follow. A double-click jumps and follows. The distance is from your camera.";
     _list ctrlAddEventHandler ["LBSelChanged",{private _c=_this select 0;if (!((ctrlParent _c) getVariable ["BRP_navSync",false]) && {(_this select 1)>=0}) then {BRP_navSelected=_c lbValue (_this select 1);};}];
     _list ctrlAddEventHandler ["LBDblClick",{private _c=_this select 0;private _row=_this select 1;if (_row>=0) then {[_c lbValue _row,true] call BRP_fnc_navGo;};}];
     {private _c=["RscButton",1007+_forEachIndex,_x,0.037+_forEachIndex*0.091,0.435,0.084,0.03] call _make;
