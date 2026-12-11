@@ -1,3 +1,9 @@
+// Pose packs from an animation addon: the CfgPatches class that carries the clips,
+// the prefix of its generated clip names, the marker a pitch family must contain,
+// and each clip stem with the extra patch that stem also requires.
+BRP_posePacks=[
+    ["BR103_Crouch","BR103_","sraswrfl",[["amovpknl",""],["amovperc","BR103_Standing"]]]
+];
 BR87_enabled=isClass (configFile >> "CfgPatches" >> "DrewskiReplayModPose87");
 private _patches = configFile >> "CfgPatches";
 private _required = ["BR116Layer","BR117Core"];
@@ -11,9 +17,26 @@ if (count _missing == count _required) then {
 };
 diag_log format ["Drewski Replay Mod animation packages: %1/%2 loaded; missing=%3",count _required - count _missing,count _required,_missing];
 BR87_clips=createHashMapFromArray (parseSimpleArray loadFile "replay\pitch-map.sqf");
-BR103_crouch=isClass (configFile >> "CfgPatches" >> "BR103_Crouch");
+BR103_crouch=false;
 BR103_binPrefixes=createHashMap;
-{if ((_x find "amovpknl"==0 || {_x find "amovperc"==0 && {isClass (configFile >> "CfgPatches" >> "BR103_Standing")}}) && {_x find "sraswrfl">=0} && {_x find "_"<0}) then {private _zero=(BR87_clips get _x) select 0; BR103_binPrefixes set [_zero,"BR103_"+(_zero select [0,count _zero-1])];};} forEach keys BR87_clips;
+{
+    _x params ["_patch","_prefix","_marker","_stems"];
+    if (isClass (configFile >> "CfgPatches" >> _patch)) then {BR103_crouch=true;};
+    {
+        _x params ["_stem","_stemPatch"];
+        if (_stemPatch=="" || {isClass (configFile >> "CfgPatches" >> _stemPatch)}) then {
+            {
+                if (((_x find _stem)==0) && {_x find _marker>=0} && {(_x find "_")<0}) then {
+                    private _zero=(BR87_clips get _x) select 0;
+                    private _generated=_prefix+(_zero select [0,count _zero-1]);
+                    // Take a family only when the pack ships it; never name a missing class.
+                    if (isClass (configFile >> "CfgMovesMaleSdr" >> (_generated+"0"))) then {BR103_binPrefixes set [_zero,_generated];};
+                };
+            } forEach keys BR87_clips;
+        };
+    } forEach _stems;
+} forEach BRP_posePacks;
+
 BR96_nativeAnimate=BRP_fnc_animate;
 BR96_fnc_request={
     params ["_actor","_a","_b","_fraction"];

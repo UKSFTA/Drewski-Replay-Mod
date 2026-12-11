@@ -106,12 +106,18 @@ BRP_fnc_posePhase={
 };
 // Gesture weights are separate from body phase. Preserve the recorded envelope,
 // and bridge sparse boundaries without delaying shots, reload events or throws.
-DR364_seats=["passenger_bench_1_aim","passenger_flatground_1_aim","passenger_flatground_2_aim","passenger_flatground_3_aim","passenger_flatground_4_aim","passenger_inside_1_aim","passenger_inside_2_aim","passenger_inside_3_aim","passenger_inside_4_aim","passenger_inside_5_aim","passenger_inside_6_aim","passenger_inside_7_aim","passenger_inside_8_aim"];
+// Seat clips the pose pack ships, in the order its DR364Pose<slot> classes were baked.
+DR364_seatClips=["passenger_bench_1_aim","passenger_flatground_1_aim","passenger_flatground_2_aim","passenger_flatground_3_aim","passenger_flatground_4_aim","passenger_inside_1_aim","passenger_inside_2_aim","passenger_inside_3_aim","passenger_inside_4_aim","passenger_inside_5_aim","passenger_inside_6_aim","passenger_inside_7_aim","passenger_inside_8_aim"];
+DR364_seats=createHashMap;
+{
+    if (isClass (configFile >> "CfgMovesMaleSdr" >> _x)) then {DR364_seats set [_x,_forEachIndex];};
+} forEach DR364_seatClips;
+
 DR364_hasSeats=isClass (configFile >> "CfgPatches" >> "DR364Seats");
 DR364_fnc_seatedAim={
     params ["_unit","_a","_b","_fraction","_clip"];
     if (!DR364_hasSeats || {isNull objectParent _unit}) exitWith {false};
-    private _slot=DR364_seats find _clip;
+    private _slot=DR364_seats getOrDefault [_clip,-1];
     if (_slot<0) exitWith {false};
     private _l=_a param [9,[]]; private _r=_b param [9,[]];
     if (count _l!=3 || {vectorMagnitude _l<0.5}) exitWith {false};
