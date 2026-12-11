@@ -38,6 +38,7 @@ BAR_fnc_queueRows = {
 BAR_fnc_queue = {[_this] call BAR_fnc_queueRows;};
 call compile preprocessFileLineNumbers "bellum\delivery.sqf";
 call compile preprocessFileLineNumbers "bellum\replay-capture.sqf";
+call compile preprocessFileLineNumbers "bellum\speech.sqf";
 if (isServer) then {
     call compile preprocessFileLineNumbers "bellum\wire.sqf";
     BAR_startTime = serverTime; publicVariable "BAR_startTime";

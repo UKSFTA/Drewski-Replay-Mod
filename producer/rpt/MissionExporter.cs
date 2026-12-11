@@ -302,6 +302,11 @@ public sealed partial class MissionExporter {
                 if(r.Length<4 || (r.Length>4 && !(r[4] is bool)))throw new FormatException("Invalid killed effects flag");
                 Emit(new object[]{"k",Time(r[1]),Id(r[2]),r.Length>4?r[4]:true});break;
             case "respawn":Emit(new object[]{"r",Time(r[1]),Id(r[2]),Int(r[3])});break;
+            case "speech":
+                // A spoken line: actor, sentence, channel and the recorded sound path.
+                // An unresolved line keeps its empty path and stays silent on playback.
+                if(r.Length!=6)throw new FormatException("Invalid speech row");
+                Emit(new object[]{"speech",Time(r[1]),Id(r[2]),Str(r[3]),Str(r[4]),Str(r[5])});break;
             case "quality":quality=r[1];SoftEnd(r[1]);break;
             case "end":duration=Math.Max(duration,Time(r[1]));break;
             case "s":case "b":case "pr":case "pt":case "q":case "x":case "e":case "gt":Combat(r);break;
@@ -310,7 +315,7 @@ public sealed partial class MissionExporter {
     // Only a tag that carries a replay time at index one can be placed against the
     // soft end; a position delta is bounded by the chunk that holds it.
     bool Past(string tag,object[] r){
-        return (tag=="m"||tag=="l"||tag=="a"||tag=="s"||tag=="e"||tag=="g"||tag=="k"||tag=="r"||tag=="sling") && Int(r[1])>cutoff;
+        return (tag=="m"||tag=="l"||tag=="a"||tag=="s"||tag=="e"||tag=="g"||tag=="k"||tag=="r"||tag=="sling"||tag=="speech") && Int(r[1])>cutoff;
     }
     List<Event> Bucket(int n){
         var list=new List<Event>();string file=Path.Combine(spool,n+".jsonl");if(!File.Exists(file))return list;
@@ -329,7 +334,7 @@ public sealed partial class MissionExporter {
     }
     void Apply(Dictionary<int,Actor> actors,object[] r,ref int environment){
         string tag=Str(r[0]);int id=Int(r[2]);
-        if(tag=="f" || tag=="sling")return;
+        if(tag=="f" || tag=="sling" || tag=="speech")return;
         if(tag=="s"&&id==-1){environment=Int(r[4]);return;}
         if(tag=="g"){actors.Remove(id);return;}
         Actor a;if(!actors.TryGetValue(id,out a)){a=new Actor();actors.Add(id,a);}

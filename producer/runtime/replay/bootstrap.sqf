@@ -102,6 +102,7 @@ player allowDamage false; player hideObject true; player enableSimulation false;
 removeAllWeapons player; enableSentences false; showHUD false; showChat false; showCinemaBorder false;
 if (isServer) then {setTimeMultiplier 0.1;};
 call compile preprocessFileLineNumbers "replay\audio.sqf";
+call compile preprocessFileLineNumbers "replay\speech.sqf";
 call compile preprocessFileLineNumbers "replay\magazine.sqf";
 call compile preprocessFileLineNumbers "replay\firing.sqf";
 call compile preprocessFileLineNumbers "replay\profiling.sqf";

@@ -249,6 +249,7 @@ public sealed class ReplayConverter {
                     if(tag=="entity"){r[5]=Text(r[5]);r[6]=Text(r[6]);}
                     else if(tag=="buildingDef" || tag=="buildingState"){if(r.Length!=5){current.DamageRows.Note(r);malformed++;continue;}r[3]=Text(r[3]);}
                     else if(tag=="missionObject"){if(r.Length!=8){current.DamageRows.Note(r);malformed++;continue;}r[1]=Text(r[1]);r[2]=Text(r[2]);}
+                    else if(tag=="speech"){if(r.Length!=6){current.DamageRows.Note(r);malformed++;continue;}r[3]=Text(r[3]);r[4]=Text(r[4]);r[5]=Text(r[5]);}
                     else if(tag=="p"){
                         bool valid=r.Length==10;for(int i=1;valid && i<r.Length;i++)valid=Finite(r[i]);
                         if(!valid){current.DamageRows.Note(r);malformed++;continue;}
