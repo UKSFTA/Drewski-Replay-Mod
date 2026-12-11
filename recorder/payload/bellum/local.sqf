@@ -179,7 +179,7 @@ addMissionEventHandler ["EachFrame", {
     };
 }];
 BAR_fnc_hook = {
-    if (!(_this getVariable ["BAR_hooked", false]) && {_this isKindOf "CAManBase" || {_this isKindOf "LandVehicle"} || {_this isKindOf "Air"} || {_this isKindOf "Ship"}}) then {
+    if (!(_this getVariable ["BAR_hooked", false]) && {_this isKindOf "AllVehicles" || {_this isKindOf "CAManBase"}}) then {
         _this setVariable ["BAR_hooked", true];
         // A transfer can occur just after the periodic registry scan.
         // Register the new owner immediately, but leave sampling to the normal clock.
@@ -230,7 +230,7 @@ if (BAR_recordShots && {!isNil "CBA_fnc_addEventHandler"}) then {
 // Reconciliation catches entities created before this script and JIP.
 [] spawn {
     while {true} do {
-        { _x call BAR_fnc_hook; } forEach (entities [["CAManBase", "LandVehicle", "Air", "Ship"], [], true, true]);
+        { _x call BAR_fnc_hook; } forEach (entities [["AllVehicles", "CAManBase"], [], true, true]);
         sleep 3;
     };
 };

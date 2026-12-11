@@ -43,10 +43,13 @@ while {BRP_running} do {
     } forEach ["FIRE","GEOM"];
     _heli setVariable ["C2_searchlightOffset",_nose];
    };
-   private _taru=_heli isKindOf "Heli_Transport_04_base_F";
-   private _trim=if (_taru) then {[0,0.35,-0.3]} else {[0,2,-1.5]};
+   // Twin-emitter airframes declare a second position light, or a Reflectors
+   // config with more than one entry. Everything else uses the nose emitter.
+   private _reflectors=configOf _heli >> "Reflectors";
+   private _twin=(isClass _reflectors && {count ("true" configClasses _reflectors)>1}) || {"positionlight_green_1_pos" in ((_heli selectionNames "Memory") apply {toLower _x})};
+   private _trim=if (_twin) then {[0,0.35,-0.3]} else {[0,2,-1.5]};
    private _emitters=[[_nose vectorAdd _trim,[0,cos 5,-sin 5],[0,sin 5,cos 5]]];
-   if (_taru) then {
+   if (_twin) then {
     {
      _x params ["_point","_side"];
      private _mount=_heli selectionPosition [_point,"Memory"];

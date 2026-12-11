@@ -336,7 +336,7 @@ BAR_fnc_captureActor={
     }];
     while {BAR_accepting} do {
         private _revision=missionNamespace getVariable ["BAR_registryRevision",0];
-        private _found=entities [["CAManBase", "LandVehicle", "Air", "Ship"], [], true, false];
+        private _found=entities [["AllVehicles", "CAManBase"], [], true, false];
         private _seen=createHashMap;
         _found=_found select {!isNull _x && {local _x} && {(_x getVariable ["BAR_id",-1])>=0}};
         {_seen set [_x getVariable ["BAR_id",-1],true];} forEach _found;

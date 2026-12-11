@@ -1,5 +1,17 @@
 private _mounts=[];
 private _registered=[];
+// A gun light needs a real bore: both gun memory points must exist on the hull.
+// Airframes without one are handled by the fixed-emitter files instead.
+BR89_fnc_gunMount={
+ params ["_heli"];
+ private _names=(_heli selectionNames "Memory") apply {toLower _x};
+ (allTurrets [_heli,false]) findIf {
+  private _cfg=[_heli,_x] call BIS_fnc_turretConfig;
+  private _beg=toLower (getText (_cfg >> "gunBeg"));
+  private _end=toLower (getText (_cfg >> "gunEnd"));
+  _beg!="" && {_end!=""} && {_beg in _names} && {_end in _names} && {getNumber (_cfg >> "isPersonTurret")==0}
+ }>=0
+};
 while {BRP_running} do {
  {
  private _heli=_x;
@@ -15,7 +27,7 @@ while {BRP_running} do {
    _mounts pushBack [_heli,_path,_beg,_end,_key,objNull];
   };
  } forEach (allTurrets [_heli,false]);
-} forEach (BR89_helis select {alive _x && {!(_x in _registered)} && {!(_x isKindOf "Heli_Transport_04_base_F")}});
+} forEach (BR89_helis select {alive _x && {!(_x in _registered)} && {[_x] call BR89_fnc_gunMount}});
  _registered=_registered select {alive _x};
  private _eye=positionCameraToWorld [0,0,0];
  {
