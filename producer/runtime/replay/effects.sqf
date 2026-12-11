@@ -8,6 +8,7 @@ BRP_fnc_clearEffects={
     {[_y] call BRP_fnc_stopEngineAudio;} forEach BRP_actors;
     {deleteVehicle _y;} forEach BRP_fxObjects; BRP_fxObjects=createHashMap;
     {deleteVehicle (_x select 0);} forEach BRP_fxTransient; BRP_fxTransient=[];
+    call BRP_fnc_clearMissiles;
     {stopSound (_x select 0);} forEach BRP_fxSounds; BRP_fxSounds=[];
 };
 BRP_fnc_soundSample={
@@ -219,6 +220,7 @@ BRP_fnc_drawTurretShots={
 };
 BRP_fnc_effectFrame={
     call BRP_fnc_nativeBlastFrame;
+    call BRP_fnc_missileFrame;
     // Object count is bounded independently of source projectile count.
     private _visible=createHashMap;
     {

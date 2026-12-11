@@ -152,7 +152,8 @@ BRP_fnc_prepareChunk={
             _bursts set [_id,_list];
         };
     } forEach _stateAndEffects;
-    [_context,_tracks,_vehicleTracks,_clipTracks,_paths,_buckets,_bursts]
+    private _missiles=[_stateAndEffects] call BRP_fnc_buildMissiles;
+    [_context,_tracks,_vehicleTracks,_clipTracks,_paths,_buckets,_bursts,_missiles]
 };
 BRP_fnc_decodeChunk={
     params ["_data"];
@@ -280,6 +281,8 @@ BRP_fnc_loadTime = {
         _loaded params ["_data","_payloads","_prepared"];
         _data params ["_start","_baseline","_environment","_events","_ahead"];
         BR92_bursts=_prepared select 6; BRP_fxPaths=_prepared select 4; BRP_traceBuckets=_prepared select 5;
+        private _missileIndex=_prepared param [7,[]];
+        BRP_missilePaths=_missileIndex param [0,createHashMap]; BRP_missileBuckets=_missileIndex param [1,createHashMap];
         private _oldContext=BRP_context;
         // Keep existing models until the destination context is fully reduced.
         BRP_payloads=_payloads; BRP_context=createHashMap;
