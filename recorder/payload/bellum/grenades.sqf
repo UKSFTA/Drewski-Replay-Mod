@@ -1,5 +1,14 @@
 // Identity metadata only. Projectile sampling and effects keep their existing behavior.
 call compile preprocessFileLineNumbers "bellum\grenade-catalog.sqf";
+call compile preprocessFileLineNumbers "bellum\grenade-generated.sqf";
+BAR_fnc_grenadeSource = {
+    // "legacy" keeps every recorded id; "generated" names a class from config.
+    params ["_ammo", "_mag"];
+    if ((BAR_grenadeAmmo getOrDefault [toLower _ammo, ""]) != "" || {(BAR_grenadeMagazines getOrDefault [toLower _mag, ""]) != ""}) exitWith {"legacy"};
+    if (isNil "BAR_grenadeGenerated") then {call BAR_fnc_grenadeBuild;};
+    if ((BAR_grenadeGenerated getOrDefault [toLower _mag, ""]) != "" || {(BAR_grenadeGenerated getOrDefault [toLower _ammo, ""]) != ""}) exitWith {"generated"};
+    "unknown"
+};
 BAR_fnc_grenadeClass = {
     params ["_ammo", "_mag"];
     private _a = BAR_grenadeAmmo getOrDefault [toLower _ammo, ""];
@@ -7,6 +16,11 @@ BAR_fnc_grenadeClass = {
     if (_a != "" && {_m != ""} && {_a != _m}) exitWith {"unknown"};
     if (_a != "") exitWith {_a};
     if (_m != "") exitWith {_m};
+    // Outside the recorded table, a config class still gets a stable id.
+    if (isNil "BAR_grenadeGenerated") then {call BAR_fnc_grenadeBuild;};
+    private _g = BAR_grenadeGenerated getOrDefault [toLower _mag, ""];
+    if (_g == "") then {_g = BAR_grenadeGenerated getOrDefault [toLower _ammo, ""];};
+    if (_g != "") exitWith {_g};
     "unknown"
 };
 BAR_fnc_grenadeType = {
