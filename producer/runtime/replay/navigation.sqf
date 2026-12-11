@@ -23,10 +23,10 @@ BRP_fnc_controlGuide={
         ["Timeline","Drag to seek. Scroll or use + / - to zoom. Fit shows all."],
         ["Playback rate","Choose 10%, 25%, 50%, 1x, 2x or 4x."],
         ["CAMERA",""],["Mouse / hold RMB","Look around / orbit a ground point in free camera"],
-        ["WASD / Q / E","Move / lower / raise. Hold left Shift for speed."],
+        ["WASD / Q / Z","Move / up / down. Hold left Shift for speed."],
         ["Click a label / F","Select a subject / toggle following the selection"],
         ["Players list","Double-click to follow. Jump moves once. Back restores view."],
-        ["G / J","Cycle gun / vehicle mounts. WASD and Q/E adjust offset."],
+        ["G / J","Cycle gun / vehicle mounts. WASD and Q/Z adjust offset."],
         ["K / M","Shoulder camera / return to free camera"],
         ["1 / 2 then wheel","Adjust speed / field of view"],
         ["3 / 4 then wheel","Adjust movement acceleration / look smoothing"],
@@ -106,7 +106,7 @@ BRP_fnc_navigationUI={
     private _status=["RscText",1054,"",0.382,0.033,0.155,0.026] call _make; _status ctrlSetTextColor [0.65,0.78,0.8,1];
     private _free=["RscButton",1055,"Manual [M]",0.541,0.032,0.088,0.029] call _make;
     _free ctrlSetTooltip "Return to the free camera";
-    _free ctrlAddEventHandler ["ButtonClick",{ call BRP_fnc_freeCamera; BRP_followLast=[]; BRP_navMessage="Free camera. WASD / Q E to move.";}];
+    _free ctrlAddEventHandler ["ButtonClick",{ call BRP_fnc_freeCamera; BRP_followLast=[]; BRP_navMessage="Free camera. WASD / Q Z to move.";}];
     private _panel=["RscText",1000,"",0.025,0.09,0.29,0.572] call _make; _panel ctrlSetBackgroundColor [0.018,0.027,0.033,0.96];
     private _title=["RscText",1001,"PLAYERS",0.037,0.101,0.21,0.027] call _make; _title ctrlSetTextColor [0.55,0.86,0.82,1];
     private _refresh=["RscButton",1002,"Refresh",0.248,0.103,0.055,0.025] call _make;

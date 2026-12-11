@@ -42,7 +42,7 @@ BRP_fnc_keyDown = {
         }; true
     };
     if (!_repeat) then {
-        if (!BRP_cursor && {BRP_follow>=0} && {_key in [17,30,31,32,16,18]}) then {BRP_follow=-1; BRP_followLast=[];};
+        if (!BRP_cursor && {BRP_follow>=0} && {_key in [17,30,31,32,16,44]}) then {BRP_follow=-1; BRP_followLast=[];};
         switch _key do {
             case 67: {BRP_bulletLines=!BRP_bulletLines;hintSilent format ["Bullet highlights %1",["off","on"] select BRP_bulletLines];};
             case 68: {BRP_arcLines=!BRP_arcLines;hintSilent format ["Grenade arcs %1",["off","on"] select BRP_arcLines];};
@@ -51,7 +51,7 @@ BRP_fnc_keyDown = {
             case 50: {call BRP_fnc_freeCamera;};
             case 35: {BRP_hud=!BRP_hud; if (!BRP_hud && {BRP_cursor}) then {closeDialog 0;}; call BRP_fnc_visibility;};
             case 15: {if (BRP_hud) then {if (BRP_cursor) then {closeDialog 0;} else {call BRP_fnc_openControls;};};};
-            case 57: {BRP_playing=!BRP_playing;};
+            case 57: {BRP_playing=!BRP_playing; call BRP_fnc_pausedState; hintSilent (if (BRP_playing) then {"Playing"} else {"Paused"});};
             case 2: {BRP_wheelMode=1;}; case 3: {BRP_wheelMode=2;}; case 4: {BRP_wheelMode=3;}; case 5: {BRP_wheelMode=4;};
             case 33: {
                 if (DRC_mode!="free") then {call BRP_fnc_freeCamera};
@@ -63,7 +63,7 @@ BRP_fnc_keyDown = {
             case 205: {[(call BRP_fnc_cursorTime)+15000] call BRP_fnc_seek;};
         };
     };
-    _key in [67,68,19,47,50,35,15,57,2,3,4,5,33,203,205,17,30,31,32,16,18,42]
+    _key in [67,68,19,47,50,35,15,57,2,3,4,5,33,203,205,17,30,31,32,16,44,42]
 };
 BRP_fnc_keyUp = {params ["_display","_key"]; BRP_keys deleteAt _key; false};
 (findDisplay 46) displayAddEventHandler ["KeyDown",{_this call BRP_fnc_keyDown}];
@@ -107,8 +107,8 @@ BRP_fnc_cameraFrame = {
         if (BRP_keys getOrDefault [31,false]) then {_input=_input vectorDiff _dir;};
         if (BRP_keys getOrDefault [32,false]) then {_input=_input vectorAdd _right;};
         if (BRP_keys getOrDefault [30,false]) then {_input=_input vectorDiff _right;};
-        if (BRP_keys getOrDefault [18,false]) then {_input=_input vectorAdd [0,0,1];};
-        if (BRP_keys getOrDefault [16,false]) then {_input=_input vectorDiff [0,0,1];};
+        if (BRP_keys getOrDefault [16,false]) then {_input=_input vectorAdd [0,0,1];};
+        if (BRP_keys getOrDefault [44,false]) then {_input=_input vectorDiff [0,0,1];};
     };
     private _speed=BRP_speed*(if (BRP_keys getOrDefault [42,false]) then {3} else {1});
     if (vectorMagnitude _input>1) then {_input=vectorNormalized _input;};
