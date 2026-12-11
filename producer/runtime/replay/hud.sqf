@@ -191,7 +191,9 @@ BRP_fnc_labels = {
                 if (_o getVariable ["BRP_dead",false]) then {_text=_text+" [DEAD]";} else {
                     if (count _v>=23) then {
                         if ((_v select 5)||{(_v select 2)=="INCAPACITATED"}) then {_text=_text+" [DOWN]";};
-                        if (_v select 6) then {_text=_text+" [RESTRAINED]";};
+                        // Field 6 is ACE handcuffs in older recordings and false in new ones.
+                        // Fields 7 and 8 carry the engine captive flag, which covers surrender and escort.
+                        if ((_v select 6) || {(_v select 7) || {(_v select 8)}}) then {_text=_text+" [RESTRAINED]";};
                     };
                 };
             };

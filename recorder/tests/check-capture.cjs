@@ -10,10 +10,9 @@ const log = fs.readFileSync(rpt, 'utf8');
 const actors = log.match(/DRQA_ACTORS\|(true|false)\|(\d+)\|([^|]+)\|(\d+)\|([^"\r\n]+)/);
 assert.ok(actors && log.includes('DRQA_DONE'), 'Engine fixture did not finish');
 const [, ace, soldierId, soldierClass, vehicleId, vehicleClass] = actors;
-const capabilities = Array.from(log.matchAll(/DREWSKI_CAPTURE_CAPS\|v1\|game=(\d+)\|build=(\d+)\|cba=(true|false)\|aceMedical=(true|false)\|tfar=(true|false)\|tickMs=(\d+)\|writer=(\w+)/g));
+const capabilities = Array.from(log.matchAll(/DREWSKI_CAPTURE_CAPS\|v2\|game=(\d+)\|build=(\d+)\|tickMs=(\d+)\|writer=(\w+)/g));
 assert.equal(capabilities.length, 1, 'Expected one startup record in this single-round RPT');
-const [,game,build,cba,medical,tfar,tickMs,writer] = capabilities[0];
-assert.equal(medical,ace,'ACE capability disagrees with the medical API observed in the mission');
+const [,game,build,tickMs,writer] = capabilities[0];
 assert.equal(Number(tickMs),100);
 assert.equal(writer,'rpt');
 const decoded = zlib.gunzipSync(fs.readFileSync(archive)).toString('utf8').trim().split(/\r?\n/).map(JSON.parse);
@@ -44,8 +43,8 @@ const visual = states.filter(row => row.kind === 0 && row.id === Number(soldierI
 const down = visual.find(row => row.value[2] === 'INCAPACITATED');
 const up = visual.find(row => down && row.ms > down.ms && row.value[2] === 'HEALTHY');
 assert.ok(down && up, 'Native life state transition missing from the recording');
-assert.equal(down.value[5], ace === 'true', 'Incorrect ACE flag on incapacitation');
-assert.equal(up.value[5], false, 'ACE flag did not clear on recovery');
+assert.equal(down.value[5], true, 'Incapacitated life state did not set the unconscious field');
+assert.equal(up.value[5], false, 'The unconscious field did not clear on recovery');
 assert.ok(visual.some(row => row.value[10] === Number(vehicleId) && row.value[11][0].toLowerCase() === 'driver'), 'Missing recorded attachment to the driver seat');
 assert.ok(states.some(row => row.kind === 0 && row.id === Number(vehicleId) && row.value[17] === true), 'Missing engine-on state');
 assert.ok(decoded.some(row => row[0] === 'entity' && row[6] === vehicleClass), 'Vehicle class missing');
@@ -76,6 +75,6 @@ assert.equal(decoded.findLast(row => row[0] === 'end')?.[2], 0, 'No complete los
 console.log(JSON.stringify({
     archiveRecords: decoded.length, richMotion: decoded.filter(row => row[0] === 'rm').length,
     visualRevisions: visual.length, soldierClass, vehicleClass, downMs: down.ms, recoveryMs: up.ms,
-    build: game + '.' + build, cba: cba === 'true', aceMedical: medical === 'true', tfar: tfar === 'true',
+    build: game + '.' + build, ace: ace === 'true',
     backpack: radio?.[1], observedGesture: gesture?.[2], longIdentifiers: longNames.map(row => row[2].length)
 }));

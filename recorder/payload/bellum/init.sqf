@@ -165,11 +165,9 @@ if (isServer) then {
     ["session", 2, toArray worldName, missionName call BAR_fnc_codes,
         round worldSize, systemTimeUTC, BAR_interval, BAR_traceProjectiles] call BAR_fnc_emit;
     // Startup diagnostics stay outside the replay packet stream.
-    private _patches = configFile >> "CfgPatches";
-    private _hasRadio = isClass (_patches >> "tfar_core") || {isClass (_patches >> "task_force_radio")};
-    diag_log format ["DREWSKI_CAPTURE_CAPS|v1|game=%1|build=%2|cba=%3|aceMedical=%4|tfar=%5|tickMs=%6|writer=%7",
-        productVersion select 2, productVersion select 3, isClass (_patches >> "cba_main"),
-        isClass (_patches >> "ace_medical"), _hasRadio, round (BAR_replayInterval*1000),
+    // Engine facts only. A mod-presence probe would tie the recorder to a mod list.
+    diag_log format ["DREWSKI_CAPTURE_CAPS|v2|game=%1|build=%2|tickMs=%3|writer=%4",
+        productVersion select 2, productVersion select 3, round (BAR_replayInterval*1000),
         if (BAR_nativeEnabled) then {"native"} else {"rpt"}];
     // Static mission scenery snapshot, separate from actor capture.
     if (missionNamespace getVariable ["BAR_recordMissionObjects",true]) then {
