@@ -6,9 +6,14 @@ if (isNil "BRP_warmup") then {BRP_warmup=true;};
 // Compressed bytes held as decoded text. Above the cap the replay reads each
 // page on demand, as before, and one log line states the fallback.
 BRP_pageCacheCap=8*1024*1024;
-BRP_warmBudgetMs=5000;
-BRP_warmClasses=createHashMap; BRP_warmAnims=createHashMap;
-BRP_warmSounds=createHashMap; BRP_warmFiles=createHashMap; BRP_warmCloudlets=createHashMap;
+// Measured class warm-up takes 7 to 10 s on a dedicated server, so 5 s
+// silently truncated it. The deadline now stops the class pass and the log
+// names what it did not reach.
+BRP_warmBudgetMs=10000;
+// Off by default: see the note at the animation pass in BRP_fnc_warmPass.
+if (isNil "BRP_warmAnims") then {BRP_warmAnims=false;};
+BRP_warmClasses=createHashMap; BRP_warmClips=createHashMap;
+BRP_warmSounds=createHashMap; BRP_warmCloudlets=createHashMap;
 BRP_chunkIndexes=createHashMap;
 BRP_warmScan=0;
 BRP_fnc_replayPages={
@@ -29,21 +34,15 @@ BRP_fnc_replayPages={
 };
 // Recorded rows name some sounds and cloudlets directly. A bounded walk finds
 // them; the class and animation lists come from the prepared chunks instead.
+// Recorded file paths are not collected: the sound-file pass is gone, for the
+// reason stated at BRP_fnc_warmSounds.
 BRP_fnc_noteWarm={
     params ["_text"];
     if (BRP_warmScan>60000) exitWith {};
     BRP_warmScan=BRP_warmScan+1;
     if (count _text<3 || {count _text>48}) exitWith {};
-    private _lower=toLower _text;
-    if ((_lower select [(count _lower)-4]) in [".ogg",".wss",".wav"]) exitWith {
-        if (count BRP_warmFiles<256) then {BRP_warmFiles set [_text,true];};
-    };
     if (isClass (configFile >> "CfgSounds" >> _text)) exitWith {BRP_warmSounds set [_text,true];};
-    if (isClass (configFile >> "CfgCloudlets" >> _text)) exitWith {BRP_warmCloudlets set [_text,true];};
-    if (isClass (configFile >> "CfgAmmo" >> _text)) then {
-        private _sample=[configFile >> "CfgAmmo" >> _text] call BRP_fnc_soundSample;
-        if (_sample!="") then {BRP_warmFiles set [_sample,true];};
-    };
+    if (isClass (configFile >> "CfgCloudlets" >> _text)) then {BRP_warmCloudlets set [_text,true];};
 };
 BRP_fnc_walkWarm={
     params ["_node",["_depth",0]];
@@ -94,8 +93,8 @@ BRP_fnc_collectChunk={
         private _track=_y;
         {
             if (count _x>=2) then {
-                if ((_x select 1)!="") then {BRP_warmAnims set [_x select 1,true];};
-                if (count _x>=3 && {(_x select 2)!=""}) then {BRP_warmAnims set [_x select 2,true];};
+                if ((_x select 1)!="") then {BRP_warmClips set [_x select 1,true];};
+                if (count _x>=3 && {(_x select 2)!=""}) then {BRP_warmClips set [_x select 2,true];};
             };
         } forEach _track;
     } forEach (_prepared select 3);
@@ -129,28 +128,35 @@ BRP_fnc_collectCloudlets={
     } forEach ["CfgDustEffectsCar","CfgDustEffectsTank","CfgDustEffects"];
     {"RocketBacksmokeRPG","RocketBacksmokeNLAW"} apply {if (isClass (configFile >> "CfgCloudlets" >> _x)) then {BRP_warmCloudlets set [_x,true];};};
 };
+// Creating the instance is the warm-up: the cache belongs to the class and the
+// next creation costs 1 to 2 ms. preloadObject is not called because the
+// measurement found it cost 0 ms in 12 of 12 calls and never reduced the next
+// creation time, and because it can only run after a creation has filled the
+// cache anyway.
+// Returns the number warmed and the class names the deadline did not reach.
 BRP_fnc_warmClasses={
     params ["_deadline"];
     BRP_warmGroup=createGroup [civilian,true];
     private _park=ASLToAGL (BRP_origin vectorAdd [2000,2000,0]);
-    private _men=[]; private _vehicles=[]; private _n=0;
-    {
-        if (diag_tickTime>=_deadline) exitWith {};
-        private _class=_x; private _man=_y;
+    private _names=keys BRP_warmClasses; private _total=count _names;
+    private _men=[]; private _vehicles=[]; private _n=0; private _i=0;
+    while {_i<_total && {diag_tickTime<_deadline}} do {
+        private _class=_names select _i;
+        private _man=BRP_warmClasses get _class;
         private _o=if (_man) then {BRP_warmGroup createUnit [_class,_park,[],0,"CAN_COLLIDE"]} else {createVehicleLocal [_class,_park,[],0,"CAN_COLLIDE"]};
         if (!isNull _o) then {
             _o hideObject true; _o allowDamage false; _o enableSimulation false;
             if (_man) then {_men pushBack _o} else {_vehicles pushBack _o};
             _n=_n+1;
-            sleep 0;
-            5 preloadObject _o;
         };
-    } forEach BRP_warmClasses;
+        _i=_i+1;
+        sleep 0;
+    };
     sleep 0;
     {deleteVehicle _x;} forEach _men;
     {deleteVehicle _x;} forEach _vehicles;
     if (!isNull BRP_warmGroup) then {deleteGroup BRP_warmGroup;};
-    _n
+    [_n,_names select [_i]]
 };
 BRP_fnc_warmAnims={
     params ["_deadline"];
@@ -165,14 +171,17 @@ BRP_fnc_warmAnims={
         _dummy switchMove _x;
         _n=_n+1;
         sleep 0;
-    } forEach (keys BRP_warmAnims);
+    } forEach (keys BRP_warmClips);
     deleteVehicle _dummy;
     deleteGroup _group;
     _n
 };
+// preloadSound stays: the measurement was a headless server with -nosound, so
+// client audio cost is unmeasured, and the call is cheap. The zero-volume
+// playSound3D calls over recorded file paths are gone: they allocated real
+// sound objects for a cost the measurement puts at 0 ms.
 BRP_fnc_warmSounds={
     params ["_deadline"];
-    private _pos=ASLToAGL (BRP_origin vectorAdd [2000,2000,0]);
     private _n=0;
     {
         if (diag_tickTime>=_deadline) exitWith {};
@@ -180,15 +189,6 @@ BRP_fnc_warmSounds={
         _n=_n+1;
         sleep 0;
     } forEach (keys BRP_warmSounds);
-    {
-        if (diag_tickTime>=_deadline) exitWith {};
-        private _file=[_x] call BRP_fnc_audioFile;
-        if (_file!="") then {
-            playSound3D [_file,objNull,false,_pos,0,1,20,0,true];
-            _n=_n+1;
-        };
-        sleep 0;
-    } forEach (keys BRP_warmFiles);
     _n
 };
 BRP_fnc_warmParticles={
@@ -211,12 +211,26 @@ BRP_fnc_warmPass={
     private _started=diag_tickTime;
     private _deadline=_started+(BRP_warmBudgetMs/1000);
     private _classes=0; private _anims=0; private _sounds=0; private _particles=0;
+    private _unwarmed=[]; private _hit=false;
     startLoadingScreen ["Warming replay"];
     try {
+        // The class pass owns the budget first and on its own: soldiers and
+        // vehicles are the only kinds the measurement shows to be expensive.
         [BRP_warmClasses] call BRP_fnc_collectCloudlets;
-        _classes=[_deadline] call BRP_fnc_warmClasses;
-        BRP_status="Warming animations";
-        _anims=[_deadline] call BRP_fnc_warmAnims;
+        BRP_status="Warming classes";
+        private _result=[_deadline] call BRP_fnc_warmClasses;
+        _classes=_result select 0;
+        _unwarmed=_result select 1;
+        _hit=count _unwarmed>0;
+        // The animation pass is opt-in because the measurement found no per-clip
+        // cost: switchMove read 0 ms at every attempt in every session, and the
+        // animation table loads once at boot (MovesType CfgMovesMaleSdr, about
+        // 2.9 s in the server log) before any mission runs.
+        if (BRP_warmAnims) then {
+            BRP_status="Warming animations";
+            _anims=[_deadline] call BRP_fnc_warmAnims;
+        };
+        // Both remaining passes are cheap and take only what the class pass left.
         BRP_status="Warming sounds";
         _sounds=[_deadline] call BRP_fnc_warmSounds;
         _particles=[_deadline] call BRP_fnc_warmParticles;
@@ -225,5 +239,10 @@ BRP_fnc_warmPass={
     };
     endLoadingScreen;
     BRP_status="Replay ready";
-    diag_log format ["DREWSKI_WARMUP|classes=%1|anims=%2|sounds=%3|particles=%4|ms=%5",_classes,_anims,_sounds,_particles,round ((diag_tickTime-_started)*1000)];
+    private _budget=if (_hit) then {format ["|budget=hit|unwarmed=%1",count _unwarmed]} else {""};
+    diag_log format ["DREWSKI_WARMUP|classes=%1|anims=%2|sounds=%3|particles=%4|ms=%5%6",_classes,_anims,_sounds,_particles,round ((diag_tickTime-_started)*1000),_budget];
+    if (_hit) then {
+        if (count _unwarmed>10) then {_unwarmed=_unwarmed select [0,10];};
+        diag_log format ["DREWSKI_WARMUP_UNWARMED|classes=%1",_unwarmed joinString ","];
+    };
 };
