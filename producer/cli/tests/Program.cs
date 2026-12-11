@@ -34,6 +34,12 @@ namespace Bellum.Cli.Tests {
                 Case("selection accepts a .log file",delegate { SelectionLog(area); });
                 Case("selection names the newest three candidates",delegate { SelectionMissing(area); });
                 Case("selection ignores a compressed or packed newest file",delegate { SelectionIgnored(area); });
+                Case("installdir comes from the app manifest",delegate { InstallDirManifest(area); });
+                Case("installdir keeps a quoted name with spaces",delegate { InstallDirSpaces(area); });
+                Case("a missing manifest keeps the shipped folder name",delegate { InstallDirMissing(area); });
+                Case("a malformed manifest falls back without throwing",delegate { InstallDirMalformed(area); });
+                Case("a library with a recorded install folder resolves",delegate { FindRenamedInstall(area); });
+                Case("flatpak and snap roots appear only when they exist",delegate { SteamRootsPlatform(area); });
             } finally {
                 string full=Path.GetFullPath(area);
                 string parent=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
@@ -256,6 +262,87 @@ namespace Bellum.Cli.Tests {
             File.WriteAllBytes(Path.Combine(logs,"newest.aar.gz"),new byte[]{31,139,8,0});
             Age(logs,"older.rpt",TimeSpan.FromMinutes(5));
             Check(Same(Selection.Resolve(logs),Path.Combine(logs,"older.rpt")),"a packed file was chosen");
+        }
+
+        // A synthetic manifest: Steam's own record of the install folder.
+        static string ManifestLibrary(string area,string name,string installdir) {
+            string library=Path.Combine(area,name);
+            Directory.CreateDirectory(Path.Combine(library,"steamapps"));
+            if (installdir!=null)
+                File.WriteAllText(Path.Combine(library,"steamapps",GameLocator.AppManifest),
+                    "\"AppState\"\n{\n\t\"appid\"\t\t\"107410\"\n\t\"name\"\t\t\"Arma 3\"\n\t\"installdir\"\t\t\""+installdir+"\"\n}\n");
+            return library;
+        }
+
+        static void InstallDirManifest(string area) {
+            string library=ManifestLibrary(area,"manifest-named","Arma3-Renamed");
+            Check(GameLocator.InstallDirectory(library)=="Arma3-Renamed","the manifest folder was not read: "+GameLocator.InstallDirectory(library));
+            string game=MakeGame(Path.Combine(library,"steamapps","common"),"Arma3-Renamed","Addons",true);
+            Check(GameLocator.Candidates(null,Path.Combine(area,"bin"),new string[]{library}).Contains(game),"the recorded folder is not a candidate: "+game);
+        }
+
+        static void InstallDirSpaces(string area) {
+            string library=ManifestLibrary(area,"manifest-spaces","Arma 3 Test Build");
+            Check(GameLocator.InstallDirectory(library)=="Arma 3 Test Build","a quoted name with spaces was not kept: "+GameLocator.InstallDirectory(library));
+        }
+
+        static void InstallDirMissing(string area) {
+            Check(GameLocator.InstallDirectory(ManifestLibrary(area,"manifest-absent",null))=="Arma 3","a missing manifest did not fall back");
+            Check(GameLocator.InstallDirectory(Path.Combine(area,"manifest-no-folder"))=="Arma 3","an absent library did not fall back");
+            Check(GameLocator.InstallDirectory(String.Empty)=="Arma 3","an empty library did not fall back");
+        }
+
+        static void InstallDirMalformed(string area) {
+            string truncated=ManifestLibrary(area,"manifest-truncated",null);
+            File.WriteAllText(Path.Combine(truncated,"steamapps",GameLocator.AppManifest),"\"AppState\"\n{\n\t\"installdir\"\n");
+            Check(GameLocator.InstallDirectory(truncated)=="Arma 3","a key without a value did not fall back");
+            string empty=ManifestLibrary(area,"manifest-empty","");
+            Check(GameLocator.InstallDirectory(empty)=="Arma 3","an empty value did not fall back");
+            string junk=ManifestLibrary(area,"manifest-junk",null);
+            File.WriteAllText(Path.Combine(junk,"steamapps",GameLocator.AppManifest),"not a manifest at all");
+            Check(GameLocator.InstallDirectory(junk)=="Arma 3","a manifest without the key did not fall back");
+        }
+
+        // The manifest folder name must reach discovery, not only the parser.
+        static void FindRenamedInstall(string area) {
+            string library=ManifestLibrary(area,"renamed-library","Arma3Modded");
+            string game=MakeGame(Path.Combine(library,"steamapps","common"),"Arma3Modded","Addons",true);
+            MakeGame(Path.Combine(library,"steamapps","common"),"Arma 3","Addons",true);
+            string root=Path.Combine(area,"renamed-root");
+            Directory.CreateDirectory(Path.Combine(root,"steamapps"));
+            File.WriteAllText(Path.Combine(root,"steamapps","libraryfolders.vdf"),
+                "\"libraryfolders\"\n{\n\t\"1\"\n\t{\n\t\t\"path\"\t\t\""+library.Replace("\\","\\\\")+"\"\n\t}\n}");
+            WithoutEnvironment(delegate {
+                Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{root})==Path.GetFullPath(game),"the recorded install folder was not found");
+            });
+        }
+
+        static void SteamRootsPlatform(string area) {
+            string home=Path.Combine(area,"fake-home");
+            string native=Path.Combine(home,".steam","steam");
+            string share=Path.Combine(home,".local","share","Steam");
+            string flatpak=Path.Combine(home,".var","app","com.valvesoftware.Steam",".local","share","Steam");
+            string snap=Path.Combine(home,"snap","steam","common",".local","share","Steam");
+            Directory.CreateDirectory(home);
+            List<string> absent=new List<string>(GameLocator.SteamRoots(home));
+            Check(!absent.Contains(flatpak),"a Flatpak root that does not exist was returned");
+            Check(!absent.Contains(snap),"a Snap root that does not exist was returned");
+            Check(!absent.Contains(native) && !absent.Contains(share),"a native root that does not exist was returned");
+            Directory.CreateDirectory(native);
+            Directory.CreateDirectory(share);
+            Directory.CreateDirectory(flatpak);
+            Directory.CreateDirectory(snap);
+            List<string> found=new List<string>(GameLocator.SteamRoots(home));
+            Check(found.Contains(native),"the ~/.steam/steam root is missing: "+String.Join(", ",found.ToArray()));
+            Check(found.Contains(share),"the ~/.local/share/Steam root is missing: "+String.Join(", ",found.ToArray()));
+            Check(found.IndexOf(native)<found.IndexOf(share),"the native roots are out of order");
+            if (!OperatingSystem.IsLinux()) return;
+            Check(found.Contains(flatpak),"the Flatpak root is missing: "+String.Join(", ",found.ToArray()));
+            Check(found.Contains(snap),"the Snap root is missing: "+String.Join(", ",found.ToArray()));
+            Check(found.IndexOf(share)<found.IndexOf(flatpak),"Flatpak must follow the native roots");
+            Check(found.IndexOf(flatpak)<found.IndexOf(snap),"Snap must follow Flatpak");
+            for (int i=0;i<found.Count;i++)
+                Check(found.IndexOf(found[i])==i,"a root is listed twice: "+found[i]);
         }
 
         static string Rows(bool end,bool health) {

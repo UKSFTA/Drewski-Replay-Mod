@@ -9,6 +9,10 @@ namespace Bellum.Cli {
     // matched case-insensitively because a server install may use lower case.
     internal static class GameLocator {
         internal const string Probe=@"Addons/anims_f_data.pbo";
+        // The folder name the game ships with. Steam's manifest names the real
+        // folder, so this is the fallback for a stripped library only.
+        internal const string InstallFolder="Arma 3";
+        internal const string AppManifest="appmanifest_107410.acf";
 
         public static string Find(string explicitPath,string executableDirectory) {
             return Find(explicitPath,executableDirectory,SteamRoots());
@@ -29,7 +33,8 @@ namespace Bellum.Cli {
         }
 
         // Ordered routes: the tool's own folder, ARMA3_PATH, a server install
-        // beside the tool, then each Steam library.
+        // beside the tool, then each Steam library. The install folder name comes
+        // from Steam's own manifest, so a renamed library still resolves.
         public static List<string> Candidates(string explicitPath,string executableDirectory,string[] steamRoots) {
             var candidates=new List<string>();
             Add(candidates,explicitPath);
@@ -40,11 +45,10 @@ namespace Bellum.Cli {
             if (steamRoots!=null) {
                 foreach (string root in steamRoots) {
                     if (String.IsNullOrEmpty(root)) continue;
-                    Add(candidates,Path.Combine(root,"steamapps","common","Arma 3"));
+                    Add(candidates,LibraryGame(root));
                     string manifest=Path.Combine(root,"steamapps","libraryfolders.vdf");
                     if (!File.Exists(manifest)) continue;
-                    foreach (string library in Libraries(File.ReadAllText(manifest)))
-                        Add(candidates,Path.Combine(library,"steamapps","common","Arma 3"));
+                    foreach (string library in Libraries(File.ReadAllText(manifest))) Add(candidates,LibraryGame(library));
                 }
             }
             if (OperatingSystem.IsWindows()) {
@@ -65,6 +69,24 @@ namespace Bellum.Cli {
             return libraries;
         }
 
+        // The install folder name lives in Steam's app manifest. A library with
+        // no manifest, or one without the key, keeps the shipped folder name.
+        public static string InstallDirectory(string library) {
+            if (String.IsNullOrEmpty(library)) return InstallFolder;
+            string manifest=Path.Combine(library,"steamapps",AppManifest);
+            try {
+                if (!File.Exists(manifest)) return InstallFolder;
+                Match match=Regex.Match(File.ReadAllText(manifest),"\"installdir\"\\s+\"([^\"]*)\"");
+                if (!match.Success) return InstallFolder;
+                string folder=match.Groups[1].Value.Trim();
+                return folder.Length>0 ? folder : InstallFolder;
+            } catch (IOException) {
+                return InstallFolder;
+            } catch (UnauthorizedAccessException) {
+                return InstallFolder;
+            }
+        }
+
         // Case-insensitive probe: a server install may ship addons/ in lower case.
         public static string Validate(string directory) {
             if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
@@ -81,13 +103,28 @@ namespace Bellum.Cli {
         }
 
         public static string[] SteamRoots() {
-            string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            if (String.IsNullOrEmpty(home)) home=Environment.GetEnvironmentVariable("HOME");
+            return SteamRoots(null);
+        }
+
+        // A caller may pass a home directory, so a test can build a fake Steam
+        // layout. Only folders that exist become roots: a listed root that is
+        // absent would only produce candidates that cannot resolve.
+        public static string[] SteamRoots(string home) {
+            if (String.IsNullOrEmpty(home)) {
+                home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (String.IsNullOrEmpty(home)) home=Environment.GetEnvironmentVariable("HOME");
+            }
             var roots=new List<string>();
-            Add(roots,Path.Combine(home,".steam","steam"));
-            Add(roots,Path.Combine(home,".local","share","Steam"));
+            if (!String.IsNullOrEmpty(home)) {
+                Existing(roots,Path.Combine(home,".steam","steam"));
+                Existing(roots,Path.Combine(home,".local","share","Steam"));
+                if (OperatingSystem.IsLinux()) {
+                    Existing(roots,Path.Combine(home,".var","app","com.valvesoftware.Steam",".local","share","Steam"));
+                    Existing(roots,Path.Combine(home,"snap","steam","common",".local","share","Steam"));
+                }
+            }
             string programFiles=Environment.GetEnvironmentVariable("ProgramFiles(x86)");
-            if (!String.IsNullOrEmpty(programFiles)) Add(roots,Path.Combine(programFiles,"Steam"));
+            if (!String.IsNullOrEmpty(programFiles)) Existing(roots,Path.Combine(programFiles,"Steam"));
             return roots.ToArray();
         }
 
@@ -96,6 +133,17 @@ namespace Bellum.Cli {
             object value=Microsoft.Win32.Registry.GetValue("HKEY_LOCAL_MACHINE\\"+key,"main",null);
 #pragma warning restore CA1416
             return value as string;
+        }
+
+        // <library>/steamapps/common/<installdir>.
+        static string LibraryGame(string library) {
+            return Path.Combine(library,"steamapps","common",InstallDirectory(library));
+        }
+
+        static void Existing(List<string> roots,string root) {
+            if (String.IsNullOrEmpty(root)) return;
+            if (!Directory.Exists(root)) return;
+            if (!roots.Contains(root)) roots.Add(root);
         }
 
         static void Add(List<string> candidates,string candidate) {

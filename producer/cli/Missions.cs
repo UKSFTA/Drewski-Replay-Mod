@@ -50,6 +50,10 @@ namespace Bellum.Cli {
                             if (!libraries.Contains(library)) libraries.Add(library);
                     }
                     foreach (string library in libraries) {
+                        // No prefix means no Proton client wrote missions there,
+                        // so the library cannot supply the folder.
+                        string compatdata=Path.Combine(library,"steamapps","compatdata","107410");
+                        if (!Directory.Exists(compatdata)) continue;
                         Add(candidates,Path.Combine(library,ProtonRelative.Replace('/',Path.DirectorySeparatorChar)));
                         string users=Path.Combine(library,"steamapps","compatdata","107410","pfx","drive_c","users");
                         if (!Directory.Exists(users)) continue;
