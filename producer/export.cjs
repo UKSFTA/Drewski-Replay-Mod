@@ -82,7 +82,7 @@ function qualityWarnings(quality, messages, entities) {
     const total = Number(entities);
     if (!quality) warnings.push('source quality summary unavailable');
     else {
-        if (!quality.complete) warnings.push('missing clean end marker for ' + (Number.isFinite(total) ? total : 0) + ' entities: the log was captured before the round ended or the server stopped early, so take the log after BELLUM_RECORDER_HEALTH|END appears');
+        if (!quality.complete) warnings.push('The log has no clean end marker. Take the log after the round ends. The replay holds ' + (Number.isFinite(total) ? total : 0) + ' entities.');
         for (const field of ['sequenceGaps','sequenceConflicts','sequencePrecisionPackets','serverDropped','ownerDropped','malformed']) {
             if (Number(quality[field])>0) warnings.push(field+'='+quality[field]);
         }
