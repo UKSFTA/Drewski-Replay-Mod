@@ -28,15 +28,17 @@ namespace Bellum.Cli {
             string executable=HostTools.Node(node);
             string script=HostTools.Scripts("mission-files.cjs");
             string root=Root(mission);
+            // The default target is fixed before the recorder is written, so a
+            // collision fails without changing the mission.
+            string target=destination==null || destination.Length==0
+                ? FolderTarget(root)
+                : Path.GetFullPath(destination);
             string payload=Extract();
             try {
                 Install(root,payload,null);
             } finally {
                 Delete(payload);
             }
-            string target=destination==null || destination.Length==0
-                ? Parent(root)
-                : Path.GetFullPath(destination);
             if (HostTools.Run(executable,new string[]{script,"record",root,target})!=0)
                 throw new CliException(CliException.Failure,"The recorder is installed, but the mission did not pack. Correct the cause above and run record again.");
             string pbo=Path.Combine(target,Path.GetFileName(root)+".pbo");
@@ -194,6 +196,22 @@ namespace Bellum.Cli {
             string full=Path.GetFullPath(folder.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
             string parent=Path.GetDirectoryName(full);
             return parent==null || parent.Length==0 ? full : parent;
+        }
+
+        // A packed mission beside the Eden folder may be a download the user
+        // already has. That file is not ours to replace, so the run moves to
+        // recorded. Two occupied targets stop the run before anything changes.
+        static string FolderTarget(string root) {
+            string parent=Parent(root);
+            string name=Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar))+".pbo";
+            string wanted=Path.Combine(parent,name);
+            if (!File.Exists(wanted)) return parent;
+            string recorded=Path.Combine(parent,"recorded");
+            string spare=Path.Combine(recorded,name);
+            if (File.Exists(spare))
+                throw new CliException(CliException.Failure,"Both default targets exist: "+wanted+" and "+spare+". Add --out <folder> to choose a destination.");
+            Console.Out.WriteLine("Default target exists: "+wanted+". Writing to "+spare+" instead.");
+            return recorded;
         }
 
         // Writes the embedded payload into a temporary folder, which the caller

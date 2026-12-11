@@ -378,10 +378,10 @@ function record(tool, scratch) {
     const mission = path.join(area,'RecorderSmoke.VR');
     fs.mkdirSync(area,{recursive:true});
     fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
-    const result = run(tool,['record',mission,'--node',whichNode()]);
+    const result = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
     const text = (result.stdout||'')+(result.stderr||'');
     check(result.status===0, 'record exited '+result.status+': '+text.slice(-400));
-    const pbo = path.join(area,'RecorderSmoke.VR.pbo');
+    const pbo = path.join(area,'out','RecorderSmoke.VR.pbo');
     check(fs.existsSync(pbo), 'record wrote no mission PBO');
     if (fs.existsSync(pbo)) {
         const members = openPbo(pbo).map(entry=>entry.name);
@@ -393,12 +393,12 @@ function record(tool, scratch) {
         'record did not add the startup hook: '+init.slice(0,80));
     const backups = path.join(area,'.drewski-replay-backups','RecorderSmoke.VR');
     check(fs.existsSync(backups) && fs.readdirSync(backups).length===1, 'record wrote no backup folder');
-    const again = run(tool,['record',mission,'--node',whichNode()]);
+    const again = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
     check(again.status===0, 'a second record exited '+again.status);
     check(/Recorder is already installed/.test(again.stdout||''),
         'a second record reinstalled the payload: '+(again.stdout||'').slice(-300));
     fs.appendFileSync(path.join(mission,'bellum','wire.sqf'),'// local edit\n');
-    const refused = run(tool,['record',mission,'--node',whichNode()]);
+    const refused = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
     check(refused.status===4, 'a customized recorder file exited '+refused.status+', expected 4');
     check(/its own bellum\\wire\.sqf/.test(refused.stderr||''),
         'the customized file is not named: '+refused.stderr);
@@ -493,7 +493,44 @@ function defaults(tool, scratch) {
     check(fs.existsSync(recorded), 'record wrote no packed mission into recorded');
     check(fs.existsSync(path.join(area,'Defaults.VR.pbo')), 'record overwrote the input mission');
     console.log('PASS: convert and record write beside the input when --out is absent.');
+    collision(tool, area);
     fallback(tool, area);
+}
+
+// A packed mission already beside the Eden folder is a file the user may have
+// downloaded. The run moves to recorded, then refuses when both targets are
+// taken. A pre-existing identical output stays accepted.
+function collision(tool, area) {
+    const mission = path.join(area,'Collide.VR');
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),mission,{recursive:true});
+    const beside = path.join(area,'Collide.VR.pbo');
+    const spare = path.join(area,'recorded','Collide.VR.pbo');
+    fs.writeFileSync(beside,'a downloaded mission\n');
+    const moved = run(tool,['record',mission,'--node',whichNode()]);
+    const movedText = (moved.stdout||'')+(moved.stderr||'');
+    check(moved.status===0, 'the collision fallback exited '+moved.status+': '+movedText.slice(-400));
+    check(movedText.includes('Default target exists: '+beside), 'the fallback named no existing file: '+movedText.slice(0,300));
+    check(movedText.includes('Writing to '+spare), 'the fallback named no new path: '+movedText.slice(0,300));
+    check(fs.readFileSync(beside,'utf8')==='a downloaded mission\n', 'the downloaded mission was overwritten');
+    check(fs.existsSync(spare), 'the fallback wrote no packed mission into recorded');
+    fs.writeFileSync(spare,'a different mission\n');
+    const refused = run(tool,['record',mission,'--node',whichNode()]);
+    const refusedText = (refused.stdout||'')+(refused.stderr||'');
+    check(refused.status===4, 'two occupied targets exited '+refused.status+', expected 4');
+    check(/Both default targets exist/.test(refusedText), 'two occupied targets printed '+refusedText.slice(0,300));
+    check(/--out/.test(refusedText), 'the refusal does not suggest --out: '+refusedText.slice(0,300));
+    check(fs.readFileSync(beside,'utf8')==='a downloaded mission\n', 'the downloaded mission was overwritten by the refusal');
+    check(fs.readFileSync(spare,'utf8')==='a different mission\n', 'the recorded mission was overwritten by the refusal');
+    const twin = path.join(area,'twin');
+    const twinMission = path.join(area,'Twin.VR');
+    fs.mkdirSync(twin,{recursive:true});
+    fs.cpSync(path.join(root,'recorder','tests','RecorderSmoke.VR'),twinMission,{recursive:true});
+    const first = run(tool,['record',twinMission,'--out',twin,'--node',whichNode()]);
+    check(first.status===0, 'the first twin pack exited '+first.status);
+    const second = run(tool,['record',twinMission,'--out',twin,'--node',whichNode()]);
+    check(second.status===0, 'the identical twin pack exited '+second.status+': '+((second.stdout||'')+(second.stderr||'')).slice(-300));
+    check(/Identical file already installed/.test(second.stdout||''), 'an identical mission was not recognised: '+(second.stdout||'').slice(-300));
+    console.log('PASS: a taken default target moves to recorded, and two taken targets ask for --out.');
 }
 
 // An input folder the tool cannot write falls back to ./replays and says so in

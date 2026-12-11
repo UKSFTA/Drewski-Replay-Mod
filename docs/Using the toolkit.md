@@ -40,7 +40,7 @@ The .NET converter `drewski-replay` runs the same conversion as the app. It runs
 - The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder input picks the newest finished log.
 - A `.log` input is staged as a temporary `.rpt` copy, and the converter names the staged file.
 - Without `--out`, `convert` writes into `replays` beside the log and prints the path. A folder that cannot be created falls back to `./replays`.
-- Without `--out`, `record` writes an unpacked mission beside its folder. A packed mission goes into `recorded` beside the input, so the original file stays. `--out` overrides both.
+- Without `--out`, `record` writes an unpacked mission beside its folder. If that name is taken, the run writes into `recorded` beside the folder and prints both paths. A packed mission goes into `recorded` beside the input, so the original file stays. `--out` overrides both.
 - `record` accepts an unpacked mission folder or a packed `.pbo`. For a packed mission it reads the members with the mission PBO reader. It keeps `mission.sqm` binarized and unchanged. It refuses a mission that already carries a different recorder payload. It packs `<name>.pbo` under the original name.
 - After packing, `record` prints `Server mission folder:` and `Client mission folder:`. `--local` copies the packed mission into the detected Arma 3 Missions folder. `--missions <folder>` overrides that folder.
 - `replay` finds the Arma 3 missions folder, including the Proton prefix on Linux. `--missions` overrides the destination.

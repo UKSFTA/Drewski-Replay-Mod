@@ -82,9 +82,11 @@ result under the original name, so keep the terrain suffix. It does not read or
 rewrite `mission.sqm`: that member stays binarized. A mission that already
 carries a different recorder payload is refused.
 
-A mission folder input writes `YourMission.Terrain.pbo` beside that folder. A
-packed mission input writes `recorded/YourMission.Terrain.pbo` beside the
-input, so the original file stays as it was. Add `--out <folder>` to pack into
+A mission folder input writes `YourMission.Terrain.pbo` beside that folder. If a
+file with that name is already there, the run writes into `recorded/` instead
+and prints both paths. A packed mission input writes
+`recorded/YourMission.Terrain.pbo` beside the input, so the original file stays
+as it was. Add `--out <folder>` to pack into
 another folder, for example the server's `MPMissions`. After packing,
 `record` prints two destinations. The `Server mission folder:` line names the
 packed mission to upload to `MPMissions`. The `Client mission folder:` line
