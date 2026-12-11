@@ -124,6 +124,9 @@ BRP_fnc_missileUp={
     vectorNormalized (_right vectorCrossProduct _dir)
 };
 BRP_fnc_missileFrame={
+    if (!BRP_playing && {isMultiplayer}) exitWith {
+        if (count BRP_missileObjects>0) then {call BRP_fnc_clearMissiles;};
+    };
     if (!BRP_missileModels) exitWith {
         if (count BRP_missileObjects>0) then {call BRP_fnc_clearMissiles;};
     };

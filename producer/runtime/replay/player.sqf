@@ -412,7 +412,7 @@ BRP_fnc_loadTime = {
         BRP_status=if (count BRP_missing>0) then {format ["Missing %1 assets — placeholders shown",count BRP_missing]} else {"Replay ready"};
     } catch {
         if (_exception=="BRP_SEEK_SUPERSEDED") then {_cancelled=true;} else {
-        BRP_playing=false; BRP_status=format ["Replay error: %1",_exception];
+        [false,format ["Replay error: %1",_exception]] call BRP_fnc_pause;
         diag_log ("Drewski Replay Mod: "+BRP_status);
         };
     };
