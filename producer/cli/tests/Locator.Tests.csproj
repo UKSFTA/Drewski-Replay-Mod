@@ -21,6 +21,13 @@
     <Compile Include="..\GameLocator.cs" Link="GameLocator.cs" />
     <Compile Include="..\Missions.cs" Link="Missions.cs" />
     <Compile Include="..\Selection.cs" Link="Selection.cs" />
+    <!-- The truncation cases drive the decoder and the exporter the CLI runs. -->
+    <Compile Include="..\..\rpt\FastReplayJson.cs" Link="FastReplayJson.cs" />
+    <Compile Include="..\..\rpt\ReplayConverter.cs" Link="ReplayConverter.cs" />
+    <Compile Include="..\..\rpt\MissionExporter.cs" Link="MissionExporter.cs" />
+    <Compile Include="..\..\rpt\MissionCombat.cs" Link="MissionCombat.cs" />
+    <Compile Include="..\..\rpt\MissionTracks.cs" Link="MissionTracks.cs" />
+    <Compile Include="..\..\rpt\MissionStateBlocks.cs" Link="MissionStateBlocks.cs" />
     <Compile Include="*.cs" />
   </ItemGroup>
 

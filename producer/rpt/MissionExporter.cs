@@ -36,6 +36,7 @@ public sealed partial class MissionExporter {
     string positionReference="ASL";
     long order,fragmentBytes,unsupportedProjectiles;
     int duration,stateCount,incomplete,recoveredFragmentTimes;
+    int cutoff=Int32.MaxValue;
     object quality,recordedUtc;
     object[] origin;
     bool header;
@@ -241,6 +242,18 @@ public sealed partial class MissionExporter {
         if(full && r.Length==31)motion.Add(new object[]{Num(r[29]),Num(r[30])/1000});
         Emit(motion.ToArray());
     }
+    // A truncated recording reports the heartbeat that ends it. Rows after that
+    // point lie past the last state the recorder proved, so the replay stops there.
+    void SoftEnd(object q){
+        var report=q as Dictionary<string,object>;
+        if(report==null)return;
+        object flag;if(!report.TryGetValue("truncated",out flag) || !(flag is bool) || !(bool)flag)return;
+        object stamp;if(!report.TryGetValue("endedAtMs",out stamp))return;
+        if(!(stamp is int || stamp is long || stamp is double || stamp is decimal || stamp is float))return;
+        int end=Int(stamp);
+        if(end<=0 || end>MaxTime)return;
+        cutoff=end;
+    }
     void Row(object[] r){
         if(r.Length==0)throw new FormatException("Empty row");string tag=Str(r[0]);
         if(tag=="aar"){
@@ -282,15 +295,21 @@ public sealed partial class MissionExporter {
                 if(r.Length<4 || (r.Length>4 && !(r[4] is bool)))throw new FormatException("Invalid killed effects flag");
                 Emit(new object[]{"k",Time(r[1]),Id(r[2]),r.Length>4?r[4]:true});break;
             case "respawn":Emit(new object[]{"r",Time(r[1]),Id(r[2]),Int(r[3])});break;
-            case "quality":quality=r[1];break;
+            case "quality":quality=r[1];SoftEnd(r[1]);break;
             case "end":duration=Math.Max(duration,Time(r[1]));break;
             case "s":case "b":case "pr":case "pt":case "q":case "x":case "e":case "gt":Combat(r);break;
         }
+    }
+    // Only a tag that carries a replay time at index one can be placed against the
+    // soft end; a position delta is bounded by the chunk that holds it.
+    bool Past(string tag,object[] r){
+        return (tag=="m"||tag=="l"||tag=="a"||tag=="s"||tag=="e"||tag=="g"||tag=="k"||tag=="r") && Int(r[1])>cutoff;
     }
     List<Event> Bucket(int n){
         var list=new List<Event>();string file=Path.Combine(spool,n+".jsonl");if(!File.Exists(file))return list;
         using(var reader=new StreamReader(file))foreach(string line in Lines(reader)){
             object[] outer=Arr(FastReplayJson.Read(line)),r=Arr(outer[1]);string tag=Str(r[0]);int id=Int(r[2]);
+            if(cutoff!=Int32.MaxValue && Past(tag,r))continue;
             if((tag=="l"||tag=="a")&&rich.Contains(id))continue;
             if(tag=="l")r[0]="m";
             if(tag=="e"){object[] full;if(identities.TryGetValue(id,out full)){r[3]=full[0];r[4]=full[1];}classes.Add(Str(r[3]));}
@@ -339,6 +358,8 @@ public sealed partial class MissionExporter {
                 }
             }
             if(!header||definitions.Count==0)throw new FormatException("Recording has no entities");
+            // A truncated capture ends at its last heartbeat, not at its last row.
+            if(cutoff!=Int32.MaxValue)duration=cutoff;
             FinishCombat();
             foreach(var writer in writers.Values)writer.Dispose();writers.Clear();FlushPage();
             Data(Path.Combine(temp,"replay","state-layouts.sqf"),channelLayouts.ToArray());
@@ -360,7 +381,10 @@ public sealed partial class MissionExporter {
                         new[]{"sequenceGaps","sequenceConflicts","serverDropped","ownerDropped"}.Any(k=>q.ContainsKey(k)&&Num(q[k])>0);
                     if(bad>0)warnings.Add("PARTIAL replay. Skipped "+bad+" malformed records. See decoderDamage and exportDamage in the report. Keep the original recording.");
                 }
-                if(q==null||!q.ContainsKey("complete")||!(q["complete"] is bool)||!(bool)q["complete"])warnings.Add("Source recording ended without a clean completion marker.");
+                if(q==null||!q.ContainsKey("complete")||!(q["complete"] is bool)||!(bool)q["complete"]){
+                    // A truncated log names its end time in the export warning instead.
+                    if(cutoff==Int32.MaxValue)warnings.Add("Source recording ended without a clean completion marker.");
+                }
                 if(q!=null)foreach(string k in new[]{"sequenceGaps","sequenceConflicts","sequencePrecisionPackets","serverDropped","ownerDropped","malformed"})if(q.ContainsKey(k)&&Num(q[k])>0)warnings.Add("Source quality "+k+": "+q[k]);
             }
             Stage="Building checkpoints and playback chunks";

@@ -77,12 +77,30 @@ function fallsFor(entries) {
     return [...cues].map(([id,rows])=>[id,rows.sort((a,b)=>a[0]-b[0])]);
 }
 
+// A truncated log ends at the last heartbeat. Milliseconds are recording time.
+function clock(ms) {
+    const total = Math.max(0, Math.floor(Number(ms) / 1000));
+    const part = n => String(n).padStart(2,'0');
+    return part(Math.floor(total/3600)) + ':' + part(Math.floor(total%3600/60)) + ':' + part(total%60);
+}
+
+// Receipt fields that only a truncated capture carries. A complete log adds none,
+// so its receipt keeps every key it had before.
+function truncationFields(quality) {
+    if (!quality || quality.truncated !== true) return {};
+    return {truncated:true, endedAtMs:quality.endedAtMs, reason:quality.reason};
+}
+
 function qualityWarnings(quality, messages, entities) {
     const warnings = [];
     const total = Number(entities);
     if (!quality) warnings.push('source quality summary unavailable');
     else {
-        if (!quality.complete) warnings.push('The log has no clean end marker. Take the log after the round ends. The replay holds ' + (Number.isFinite(total) ? total : 0) + ' entities.');
+        const truncated = quality.truncated === true && Number.isFinite(Number(quality.endedAtMs));
+        if (!quality.complete && truncated) {
+            warnings.push('The log ends at ' + clock(quality.endedAtMs) + ' without an end marker. The replay covers up to that time.' +
+                ((messages||[]).some(message => /^Legacy fallback/.test(message)) ? ' The replay holds ' + (Number.isFinite(total) ? total : 0) + ' entities.' : ''));
+        } else if (!quality.complete) warnings.push('The log has no clean end marker. Take the log after the round ends. The replay holds ' + (Number.isFinite(total) ? total : 0) + ' entities.');
         for (const field of ['sequenceGaps','sequenceConflicts','sequencePrecisionPackets','serverDropped','ownerDropped','malformed']) {
             if (Number(quality[field])>0) warnings.push(field+'='+quality[field]);
         }
@@ -151,6 +169,8 @@ async function build(rawMission, source, destination, staging, session) {
     receipt.rawReplayBytes = rawReplayBytes;
     receipt.sourceWarnings = report.warnings;
     receipt.sourceQuality = report.sourceQuality;
+    // Only a truncated capture carries these keys, so a complete log keeps its receipt unchanged.
+    Object.assign(receipt, truncationFields(report.sourceQuality));
     receipt.terrain = report.world;
     receipt.session = session;
     receipt.durationMs = report.durationMs;
@@ -177,4 +197,4 @@ if (!isMainThread) {
     process.env.BELLUM_POSE_GAME = game;
     build(raw,source,destination,staging,Number(session)).catch(error => {console.error(error.stack);process.exitCode=1;});
 }
-module.exports = { build, missionName, qualityWarnings };
+module.exports = { build, missionName, qualityWarnings, truncationFields };
