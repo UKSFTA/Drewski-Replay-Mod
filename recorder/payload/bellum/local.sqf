@@ -207,6 +207,9 @@ BAR_fnc_hook = {
 // EntityCreated passes the created object directly (not an argument array).
 addMissionEventHandler ["EntityCreated", { _this call BAR_fnc_hook; }];
 
+// Engine gap: "FiredMan"/"Fired" do not fire for ACE advanced throwing, and no
+// mission event reports a thrown projectile, so these two mod callbacks are the
+// only route. Without them ACE grenade throws vanish from the capture.
 // Pair ACE's preparation and release callbacks once on the owning machine.
 if (BAR_recordShots && {!isNil "CBA_fnc_addEventHandler"}) then {
     ["ace_advanced_throwing_throwFiredXEH", {

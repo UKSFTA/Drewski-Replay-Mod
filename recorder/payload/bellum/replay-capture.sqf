@@ -122,9 +122,10 @@ BAR_fnc_richVisual = {
         if (_man) then {lifeState _o} else {""},
         if (_man) then {stance _o} else {""},
         if (_man) then {animationState _o} else {""},
-        _o getVariable ["ACE_isUnconscious", false],
-        _o getVariable ["ace_captives_isHandcuffed", false],
-        _o getVariable ["ace_captives_isSurrendering", false],
+        lifeState _o == "INCAPACITATED",
+        // The engine has no handcuff query. Report false instead of reading a mod variable.
+        false,
+        captive _o,
         captive _o, if (_man) then {isForcedWalk _o} else {false},
         _parent getVariable ["BAR_id", -1], if (_man) then {assignedVehicleRole _o} else {[]},
         _weapon, currentMuzzle _o, currentWeaponMode _o,
@@ -137,7 +138,8 @@ BAR_fnc_richVisual = {
         if (_man) then {speaker _o} else {""}] +
         (if (!_man) then {
             private _tag=[_o] call BAR_fnc_vehicleLampTag;
-            if ((toLower typeOf _o) find "alessio">=0 && {!isNil "C2_fnc_vehiclePowerAvailable"}) then {
+            // Capability only: any mission that provides the power query gets its beams read.
+            if (!isNil "C2_fnc_vehiclePowerAvailable") then {
                 if (_tag isEqualTo []) then {_tag=[[]]};
                 _tag pushBack [_o getVariable ["C2A_longBeams",false],[_o] call C2_fnc_vehiclePowerAvailable,_o animationPhase "lamp1",_o animationPhase "lamp2"];
             };
@@ -303,7 +305,6 @@ BAR_fnc_captureActor={
 };
 [] spawn {
     waitUntil {sleep 0.1; !isNil "BAR_startTime"};
-    call compile preprocessFileLineNumbers "bellum\replay-ace.sqf";
     // Discovery stays scheduled. It never reads actor poses or runs inside the frame budget.
     private _lastStats=diag_tickTime;
     BAR_captureEH=addMissionEventHandler ["EachFrame",{
