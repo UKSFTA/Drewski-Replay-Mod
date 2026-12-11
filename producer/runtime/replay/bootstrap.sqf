@@ -146,6 +146,7 @@ BRP_status="Reading replay";
 call BRP_fnc_prebuildPages;
 BRP_status="Preparing replay";
 call BRP_fnc_prebuildChunks;
+call BRP_fnc_warmPass;
 
 {diag_log format ["Drewski Replay Mod: %1",_x];} forEach (BRP_manifest select 8);
 [] spawn {
