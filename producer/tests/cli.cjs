@@ -434,8 +434,8 @@ function recordPbo(tool, scratch) {
     check(fs.existsSync(path.join(out,'.drewski-replay-backups','Packed.Altis')),
         'record of a packed mission wrote no backup tree beside the output');
     const lines = (result.stdout||'').split('\n');
-    const server = lines.findIndex(line=>line.startsWith('Server mission folder: '));
-    const client = lines.findIndex(line=>line.startsWith('Client mission folder: '));
+    const server = lines.findIndex(line=>line.startsWith('Server mission file: '));
+    const client = lines.findIndex(line=>line.startsWith('Client missions folder: '));
     check(server>=0, 'the server destination was not printed: '+text.slice(0,200));
     check(client>server, 'the client destination was not printed after the server destination: '+text.slice(0,300));
 

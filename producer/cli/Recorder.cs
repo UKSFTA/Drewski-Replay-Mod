@@ -141,17 +141,17 @@ namespace Bellum.Cli {
         // the client scenarios folder and prints that path.
         static int Publish(string pbo,string missions,bool local) {
             string full=Path.GetFullPath(pbo);
-            Console.Out.WriteLine("Server mission folder: "+full);
+            Console.Out.WriteLine("Server mission file: "+full);
             if (local) {
                 string client=Missions.Find(missions);
-                Console.Out.WriteLine("Client mission folder: "+client);
+                Console.Out.WriteLine("Client missions folder: "+client);
                 CopyLocal(full,client);
             } else {
                 string client=null;
                 try { client=Missions.Find(missions); } catch (CliException) { client=null; }
                 Console.Out.WriteLine(client!=null
-                    ? "Client mission folder: "+client
-                    : "Client mission folder: not found on this machine. Use --local with --missions <folder>, or copy the mission PBO yourself.");
+                    ? "Client missions folder: "+client
+                    : "Client missions folder: not found on this machine. Use --local with --missions <folder>, or copy the mission PBO yourself.");
             }
             return CliException.Success;
         }
@@ -165,7 +165,7 @@ namespace Bellum.Cli {
             }
             if (!String.Equals(Digest(File.ReadAllBytes(pbo)),Digest(File.ReadAllBytes(dest)),StringComparison.Ordinal))
                 throw new CliException(CliException.Failure,"The local copy differs from the packed mission: "+dest+". Copy the mission again.");
-            Console.Out.WriteLine("Copied to the client mission folder: "+dest);
+            Console.Out.WriteLine("Copied to the client missions folder: "+dest);
         }
 
         static void DeleteArea(string area) {
