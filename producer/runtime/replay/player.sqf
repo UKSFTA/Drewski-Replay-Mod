@@ -58,6 +58,7 @@ BRP_fnc_event = {
     params ["_r"];
     private _tag=_r select 0; private _id=_r select 2;
     if (_tag=="sling") exitWith {[_r] call BRP_fnc_sling;};
+    if (_tag=="speech") exitWith {[_r] call BRP_fnc_speech;};
     if (_tag=="f") exitWith {if (BRP_playing && {(_r select 3) in ["shot","turretShot","blast","impact"]} && {!BRP_loading || {BRP_streaming && {(_r select 1)>BRP_streamFrom}}}) then {BRP_pendingEffects pushBack _r;};};
     if (_tag == "s" && {_id == -1}) exitWith {[_r select 4] call BRP_fnc_environment;};
     if (_tag == "g") exitWith {[_id] call BRP_fnc_destroyActor; BRP_context deleteAt _id;};
@@ -276,7 +277,7 @@ BRP_fnc_loadTime = {
         } forEach (BRP_events select [BRP_eventIndex]);
     };
     if (!_advance && {BRD_on}) then {BRD_shot=[]; BRD_scout=[]; call BRD_fnc_reset;};
-    if (!_advance) then {call BRP_fnc_clearEffects; call BRP_fnc_clearSling;};
+    if (!_advance) then {call BRP_fnc_clearEffects; call BRP_fnc_clearSling; call BRP_fnc_speechStop;};
     try {
         private _target=_time max 0 min BRP_duration;
         private _index=floor (_target/BRP_interval);

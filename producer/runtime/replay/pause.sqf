@@ -24,6 +24,7 @@ BRP_fnc_pauseClearEffects={
     BRP_lsActive=[];
     call BRP_fnc_clearDust;
     {stopSound (_x select 0);} forEach BRP_fxSounds; BRP_fxSounds=[];
+    call BRP_fnc_speechStop;
 };
 
 BRP_fnc_pauseShiftExpiry={
@@ -53,5 +54,7 @@ BRP_fnc_pause={
     BRP_pauseAt=diag_tickTime;
     0 fadeSound 0; BRP_audioActive=false;
     {[_y] call BRP_fnc_stopEngineAudio;} forEach BRP_actors;
+    // A paused replay holds no speech; the next line starts on resume.
+    call BRP_fnc_speechStop;
     if (isMultiplayer) then {call BRP_fnc_pauseClearEffects;} else {setAccTime 0;};
 };

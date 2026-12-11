@@ -94,7 +94,7 @@ BAR_fnc_wireRow = {
     _out
 };
 BAR_fnc_wireText = {
-    if ((_this select 0) in ["rm","rd","rc","rr","rs","ra","killed","sx"]) exitWith {
+    if ((_this select 0) in ["rm","rd","rc","rr","rs","ra","killed","sx","speech"]) exitWith {
         // Caller holds an unscheduled critical section. Restore default immediately.
         // Only quantized integer records take this path; schema fractions are untouched.
         if (!BAR_wireNative) exitWith {"["+((_this apply {if (_x isEqualType 0) then {_x toFixed 0} else {str _x}}) joinString ",")+"]"};

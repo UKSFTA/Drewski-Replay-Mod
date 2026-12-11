@@ -1,0 +1,27 @@
+// Recorded-speech fixture. One container, one topic, one sentence with a sound.
+class Header {
+    gameType = "Coop";
+    minPlayers = 1;
+    maxPlayers = 1;
+    playerCountMultipleOf = 1;
+};
+class CfgSounds {
+    class SpeechFixtureBeep {
+        name = "Speech fixture beep";
+        sound[] = {"A3\Sounds_F\sfx\blip1.wss", 1, 1};
+        titles[] = {};
+    };
+};
+class CfgSentences {
+    class SpeechContainer {
+        class SpeechTopic {
+            class Sentences {
+                class SpeechLine1 {
+                    sound[] = {"A3\Sounds_F\sfx\blip1.wss", 1, 1};
+                    speech[] = {};
+                    class Arguments {};
+                };
+            };
+        };
+    };
+};
