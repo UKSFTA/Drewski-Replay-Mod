@@ -114,7 +114,33 @@ async function commit(temp, dest) {
   }
   console.log('SHA-256 '+expected+'\n'+dest);
 }
+// A packed mission is read back through the same PBO reader that install-replay
+// validates, so record needs no second parser. Member names become one path
+// segment each and may not escape the destination.
+function memberPath(directory, name) {
+  const parts = name.split(/[\\/]+/).filter(Boolean);
+  if (!parts.length || parts.some(part=>part==='.'||part==='..'||part.includes(':')))
+    throw Error('Unsafe member name in this mission PBO: '+name);
+  return path.join(directory, ...parts);
+}
+async function expand(file, directory) {
+  const items = openPbo(file);
+  await fs.promises.mkdir(directory, {recursive:true});
+  for (const entry of items) {
+    const target = memberPath(directory, entry.name);
+    await fs.promises.mkdir(path.dirname(target), {recursive:true});
+    await fs.promises.writeFile(target, unpack(entry), {flag:'wx'});
+  }
+  console.log('Unpacked '+items.length+' mission files.');
+}
 async function main([mode, input, directory]) {
+  if(mode==='expand'){
+    if(!input||!directory)throw Error('Expected expand with a mission PBO and a destination folder.');
+    const file=await fs.promises.realpath(input);
+    if(!(await fs.promises.stat(file)).isFile())throw Error('Choose a mission PBO. Not found: '+file);
+    await expand(file,path.resolve(directory));
+    return;
+  }
   if(!['pack','prepare','record','install'].includes(mode)||!input||!directory)throw Error('Expected prepare, pack, record or install with a source and a destination.');
   const packing=mode!=='install';
   const source=await fs.promises.realpath(input);
@@ -139,4 +165,4 @@ async function main([mode, input, directory]) {
   }finally{await fs.promises.rm(temp,{force:true});}
 }
 if(require.main===module)main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});
-module.exports={main,pack};
+module.exports={main,pack,expand};

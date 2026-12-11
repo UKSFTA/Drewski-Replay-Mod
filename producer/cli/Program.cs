@@ -12,7 +12,7 @@ namespace Bellum.Cli {
   decode         --input <recording> --output <directory> [--session <n>] [--recover]
   convert        <recording|folder> [--out <directory>] [--game <path>] [--node <path>]
                  [--session <n>] [--recover] [--bank <directory>]
-  record         <mission folder> [--out <directory>] [--node <path>]
+  record         <mission folder|mission.pbo> [--out <directory>] [--missions <directory>] [--local] [--node <path>]
   prepare        <mission directory> <destination> [--node <path>]
   install-replay <replay PBO> [destination] [--missions <directory>] [--node <path>]
   --version      Print the tool version.";
@@ -89,21 +89,24 @@ namespace Bellum.Cli {
         }
 
         static int RecordCommand(string[] args) {
-            string node=null,outDir=null;
+            string node=null,outDir=null,missions=null;
+            bool local=false;
             var positional=new System.Collections.Generic.List<string>();
             for (int i=1;i<args.Length;i++) {
                 string name=Name(args[i]);
                 if (name=="--node") node=Value(args,ref i,name);
                 else if (name=="--out" || name=="--output") outDir=Value(args,ref i,name);
+                else if (name=="--missions") missions=Value(args,ref i,name);
+                else if (name=="--local") local=true;
                 else if (name.Length>0 && name[0]=='-') throw new CliException(Usage,"Unknown option for record: "+name);
                 else positional.Add(args[i]);
             }
-            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"record needs a mission folder, and optionally an output folder.");
+            if (positional.Count<1 || positional.Count>2) throw new CliException(Usage,"record needs a mission folder or mission PBO, and optionally an output folder.");
             if (positional.Count==2) {
                 if (outDir!=null) throw new CliException(Usage,"Give the output folder once, as a path or with --out.");
                 outDir=positional[1];
             }
-            return Recorder.Run(positional[0],outDir,node);
+            return Recorder.Run(positional[0],outDir,node,missions,local);
         }
 
         static int InstallCommand(string[] args) {

@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const {spawnSync} = require('node:child_process');
 const {canonical, fixture} = require('./decode.cjs');
-const {savePbo, member, openPbo} = require('../portable/lib/pbo-runtime.cjs');
+const {savePbo, member, openPbo, unpack} = require('../portable/lib/pbo-runtime.cjs');
 const root = path.resolve(__dirname, '..', '..');
 
 let failures = 0;
@@ -188,6 +188,7 @@ function suite(tool, cliExtra, scratch, required) {
     installReplayDetected(tool, replayPbo || syntheticReplay(scratch), scratch);
     selection(tool, scratch);
     record(tool, scratch);
+    recordPbo(tool, scratch);
     return finish();
 }
 
@@ -369,6 +370,64 @@ function record(tool, scratch) {
     console.log('PASS: record installs the payload, packs the mission, is idempotent and refuses a customized file.');
 }
 
+
+// record accepts a packed mission too: it unpacks the members, installs the
+// payload, repacks under the original name and leaves mission.sqm untouched.
+function recordPbo(tool, scratch) {
+    const area = path.join(scratch,'record-pbo');
+    const sqm = Buffer.from('version=12;\nclass Mission { class Entities {}; };\n');
+    const input = path.join(area,'Packed.Altis.pbo');
+    fs.mkdirSync(area,{recursive:true});
+    savePbo(input,[member('mission.sqm',sqm)]);
+    const out = path.join(area,'dist');
+    const result = run(tool,['record',input,'--out',out,'--node',whichNode()]);
+    const text = (result.stdout||'')+(result.stderr||'');
+    check(result.status===0, 'record of a packed mission exited '+result.status+': '+text.slice(-400));
+    const packed = path.join(out,'Packed.Altis.pbo');
+    check(fs.existsSync(packed), 'record of a packed mission wrote no mission PBO');
+    if (fs.existsSync(packed)) {
+        const entries = openPbo(packed);
+        const names = entries.map(entry=>entry.name);
+        check(names.includes('bellum\\init.sqf'), 'the packed mission has no recorder payload');
+        const init = entries.find(entry=>entry.name==='init.sqf');
+        check(!!init, 'the packed mission has no init.sqf');
+        if (init) check(unpack(init).toString('utf8').includes('execVM "bellum\\init.sqf";'),
+            'the packed mission has no startup hook');
+        const original = entries.find(entry=>entry.name==='mission.sqm');
+        check(!!original && unpack(original).equals(sqm), 'the packed mission changed mission.sqm');
+    }
+    check(fs.existsSync(path.join(out,'.drewski-replay-backups','Packed.Altis')),
+        'record of a packed mission wrote no backup tree beside the output');
+    const lines = (result.stdout||'').split('\n');
+    const server = lines.findIndex(line=>line.startsWith('Server folder (mpmissions): '));
+    const client = lines.findIndex(line=>line.startsWith('Client scenarios folder (Missions): '));
+    check(server>=0, 'the server destination was not printed: '+text.slice(0,200));
+    check(client>server, 'the client destination was not printed after the server destination: '+text.slice(0,300));
+
+    const empty = path.join(area,'NoMission.Altis.pbo');
+    savePbo(empty,[member('init.sqf','// no mission\n')]);
+    const noMission = run(tool,['record',empty,'--out',path.join(area,'no-mission'),'--node',whichNode()]);
+    check(noMission.status===4, 'a PBO without mission.sqm exited '+noMission.status+', expected 4');
+    check(/no mission\.sqm member/.test(noMission.stderr||''),
+        'a PBO without mission.sqm printed '+noMission.stderr);
+    check(!fs.existsSync(path.join(area,'no-mission','NoMission.Altis.pbo')),
+        'a PBO without mission.sqm was packed anyway');
+
+    const other = path.join(area,'Other.Altis.pbo');
+    savePbo(other,[member('mission.sqm',sqm),member('bellum\\init.sqf','// a different recorder\n')]);
+    const clash = run(tool,['record',other,'--out',path.join(area,'clash'),'--node',whichNode()]);
+    check(clash.status===4, 'a PBO with a different bellum payload exited '+clash.status+', expected 4');
+    check(/different bellum payload/.test(clash.stderr||''),
+        'a different bellum payload printed '+clash.stderr);
+
+    const missions = path.join(area,'missions','Arma 3','Missions');
+    fs.mkdirSync(missions,{recursive:true});
+    const local = run(tool,['record',input,'--out',out,'--local','--missions',missions,'--node',whichNode()]);
+    check(local.status===0, 'record --local exited '+local.status+': '+((local.stdout||'')+(local.stderr||'')).slice(-400));
+    check(fs.existsSync(path.join(missions,'Packed.Altis.pbo')), 'record --local copied no mission');
+    check((local.stdout||'').includes(missions), 'record --local did not print the client folder: '+(local.stdout||''));
+    console.log('PASS: record reads a packed mission, refuses a missing or different payload, and copies with --local.');
+}
 
 function whichNode() {
     return process.execPath;

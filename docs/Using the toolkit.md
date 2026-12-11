@@ -3,7 +3,7 @@
 ## Record a mission
 
 1. Extract the Windows ZIP. Open **Drewski Replay Tools.exe** and select **Mission recorder**.
-2. Choose the editable mission's `mission.sqm`. In Eden, **Scenario → Open Scenario Folder** opens its location. If you only have a PBO, obtain the editable source from the mission author.
+2. Choose the editable mission's `mission.sqm`. In Eden, **Scenario → Open Scenario Folder** opens its location. If you only have a PBO, the command line `record` can add the recorder to it directly; see [Command line](#command-line).
 3. Use **Check mission** to preview the installation. For an Eden test, choose **Install recorder**. For a dedicated server, choose a destination and **Install and export PBO**. Upload that PBO to the server's multiplayer missions folder and select it when hosting.
 4. Run the mission with its usual mod preset and RPT logging enabled. Keep the host's RPT when the round ends.
 
@@ -33,13 +33,15 @@ The .NET tool `drewski-replay` runs the same conversion as the app. It runs on W
 | --- | --- | --- |
 | Decode a log | `drewski-replay decode --input <log> --output <folder> [--session <n>] [--recover]` | None. The app converts in one step. |
 | Convert a log | `drewski-replay convert <log or folder> [--out <folder>] [--game <path>] [--session <n>] [--recover] [--bank <folder>]` | `producer\Convert-Replay.ps1 -InputPath <log> -OutputDirectory <folder>`, or **Replay converter** in the app |
-| Install the recorder and pack | `drewski-replay record <mission folder> [--out <folder>]` | **Install and export PBO** in **Mission recorder** |
+| Install the recorder and pack | `drewski-replay record <mission folder or mission.pbo> [--out <folder>] [--missions <folder>] [--local]` | **Install and export PBO** in **Mission recorder** |
 | Pack a mission | `drewski-replay prepare <mission folder> <destination>` | `node scripts\mission-files.cjs prepare <mission> <destination>` |
 | Install a replay | `drewski-replay install-replay <replay pbo> [destination] [--missions <folder>]` | **Install replay** in **Viewer setup**, or `node scripts\mission-files.cjs install <pbo> <destination>` |
 
 - The input file ends in `.rpt`, `.rpt.gz`, `.aar.gz`, `.brl`, `.log` or `.pbo`. A folder input picks the newest finished log.
 - A `.log` input is staged as a temporary `.rpt` copy, and the tool names the staged file.
-- `--out` defaults to `./replays`. `record` defaults to `dist` beside the mission.
+- `--out` defaults to `./replays`. `record` defaults to `dist` beside the mission or packed PBO.
+- `record` accepts an unpacked mission folder or a packed `.pbo`. For a PBO it reads the members with the mission PBO reader, keeps `mission.sqm` binarized and unchanged, refuses a PBO that already carries a different recorder payload, and packs `dist/<name>.pbo` under the original name.
+- After packing, `record` prints the server folder (mpmissions) and the client scenarios folder. `--local` copies the PBO into the detected Arma 3 Missions folder, and `--missions <folder>` overrides that folder.
 - `install-replay` finds the Arma 3 missions folder, including the Proton prefix on Linux. `--missions` overrides the destination.
 - `--game <path>` selects the Arma 3 installation for the animation files. `ARMA3_PATH` sets the same path once. Point it at a client installation: a dedicated-server package holds a different animation archive, and the converter cannot read it.
 - `--node <path>` selects the Node.js runtime. `convert`, `record`, `prepare` and `install-replay` need Node.js 22 or later.

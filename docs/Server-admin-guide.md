@@ -68,15 +68,26 @@ drewski-replay --version
 
 `record` copies the recorder into the mission, adds the startup line to
 `init.sqf`, backs up every file it changes and packs the mission. It needs no
-PowerShell and no source tree.
+PowerShell and no source tree. The input can be an unpacked Eden mission folder
+or an already packed mission PBO.
 
 ```
 drewski-replay record /srv/arma/YourMission.Terrain
+drewski-replay record /srv/arma/YourMission.Terrain.pbo --out /srv/arma/dist
 ```
 
-The PBO goes to `dist` beside the mission. Add `--out <folder>` to pack into
-another folder, for example the server's `mpmissions`. Copy the resulting `.pbo`
-to `MPMissions` on the server. Keep logging enabled on the server: recording
+For a packed mission, `record` reads the members with the same PBO reader that
+validates a replay. It writes the recorder beside `mission.sqm` and repacks the
+result under the original name, so keep the terrain suffix. It does not read or
+rewrite `mission.sqm`: that member stays binarized. A PBO that already carries a
+different recorder payload is refused.
+
+The PBO goes to `dist` beside the input. Add `--out <folder>` to pack into
+another folder, for example the server's `mpmissions`. After packing, `record`
+prints two destinations. The server folder line names the packed PBO to upload
+to `MPMissions`. The client scenarios line names the detected Arma 3 Missions
+folder. Add `--local` to copy the PBO into that folder, and `--missions <folder>`
+to choose the folder yourself. Keep logging enabled on the server: recording
 uses the server log.
 
 ### 3. Start the server with the log captured
