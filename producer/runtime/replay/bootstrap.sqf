@@ -206,7 +206,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             call BRP_fnc_effectFrame;
             call BRP_fnc_engineAudioFrame;
             BRP_profileEffects=(diag_tickTime-_fxStart)*1000;
-            if (BRP_time >= BRP_duration) then {BRP_playing = false;};
+            if (BRP_playing && {BRP_time >= BRP_duration}) then {BRP_playing = false; call BRP_fnc_pausedState;};
         };
     };
     [_dt] call BRP_fnc_cameraFrame;

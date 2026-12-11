@@ -104,7 +104,7 @@ DRC_fnc_transform={
 DRC_fnc_key={params ["_key"]; [0,1] select (BRP_keys getOrDefault [_key,false])};
 DRC_fnc_input={
     if (BRP_cursor) exitWith {[0,0,0]};
-    private _v=[([32] call DRC_fnc_key)-([30] call DRC_fnc_key),([17] call DRC_fnc_key)-([31] call DRC_fnc_key),([18] call DRC_fnc_key)-([16] call DRC_fnc_key)];
+    private _v=[([32] call DRC_fnc_key)-([30] call DRC_fnc_key),([17] call DRC_fnc_key)-([31] call DRC_fnc_key),([16] call DRC_fnc_key)-([44] call DRC_fnc_key)];
     _v
 };
 DRC_fnc_view={
@@ -228,7 +228,7 @@ DRC_fnc_mode={
         };
         DRC_feet=[_start select 0,_start select 1,[_start,_z+0.6,(getTerrainHeightASL _start)-2] call DRC_fnc_floor];
         DRC_walkVelocity=[0,0,0]; DRC_step=0; DRC_contactPhase=0; DRC_mode="walk"; DRC_label="Shoulder camera";
-        BRP_navMessage="Shoulder camera. WASD walk, Q/E height, Shift run, 1–4 select wheel control."; true
+        BRP_navMessage="Shoulder camera. WASD walk, Q up / Z down, Shift run, 1–4 select wheel control."; true
     };
     private _host=[_mode,_o] call DRC_fnc_host;
     if (([_mode,_host] call DRC_fnc_basis) isEqualTo []) exitWith {
