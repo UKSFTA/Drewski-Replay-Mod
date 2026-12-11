@@ -195,6 +195,7 @@ BAR109_fnc_vehicleValues = {
 BAR_fnc_captureActor={
     params ["_o","_id","_start"];
                 [_o] call BAR_fnc_observeVehicleDamage;
+                [_o] call BAR_fnc_observeSling;
                 if (_o isKindOf "CAManBase" && {!(_o getVariable ["BAR_animObserver",false])}) then {
                     _o setVariable ["BAR_animObserver",true];
                     _o addEventHandler ["AnimStateChanged",{

@@ -97,9 +97,22 @@ while {BAR_running} do {
         private _o = _x;
         if (!isNull _o && {_o isKindOf "CAManBase" || {_o isKindOf "AllVehicles"}} && {!(_o isKindOf "Logic")}) then {
             private _net = netId _o;
-            if (_net != "0:0") then {
-                _seen set [_net, true];
-                private _entry = _known getOrDefault [_net, []];
+            // A locally created parachute has no network identity, so netId stays "0:0" on
+            // every machine. Give it a stable local key so the recorded parent link resolves.
+            // Every other object with netId "0:0" keeps its current behaviour and is skipped.
+            // every machine. Key it by object identity so the recorded parent link resolves.
+            private _key = if (_net != "0:0") then {_net} else {""};
+            if (_key == "" && {_o isKindOf "ParachuteBase"}) then {
+                _key = _o getVariable ["BAR_localKey", ""];
+                if (_key == "") then {
+                    BAR_localKeyNext = (missionNamespace getVariable ["BAR_localKeyNext", 0]) + 1;
+                    _key = format ["local:%1", BAR_localKeyNext];
+                    _o setVariable ["BAR_localKey", _key];
+                };
+            };
+            if (_key isNotEqualTo "") then {
+                _seen set [_key, true];
+                private _entry = _known getOrDefault [_key, []];
                 if (_entry isEqualTo []) then {
                     private _kind = switch true do {
                         case (_o isKindOf "CAManBase"): {0};
@@ -129,7 +142,7 @@ while {BAR_running} do {
                         ([call BAR_fnc_ms,_id,4,[_class,_name,_net]] call BAR_fnc_richFragments) call BAR_fnc_queueRows;
                     };
                     _entry = [_id, [], -100, [], "", [], -100];
-                    _known set [_net, _entry];
+                _known set [_key, _entry];
                 };
                 private _id = _entry select 0;
                 [_o,_id] call BAR_fnc_deliveryLease;
