@@ -245,7 +245,10 @@ addMissionEventHandler ["EntityCreated", { _this call BAR_fnc_hook; }];
 // A projectile with no shooter, or a shooter with no recorder identity, is
 // counted and skipped. The handler sits on every machine and acts only where
 // the projectile is local: the creating one.
-if (BAR_recordShots && {isNil "BAR_projectileCreatedEH"}) then {
+// Register it only where the engine can raise the event. Below Arma 3 2.10 the
+// handler would never run, so registering it would cost a registration and buy
+// nothing; an unknown version still registers, because unknown is not proof.
+if (BAR_recordShots && {call BAR_fnc_engineCanProjectiles} && {isNil "BAR_projectileCreatedEH"}) then {
     BAR_projectileCreatedEH = true;
     addMissionEventHandler ["ProjectileCreated", {
         params ["_projectile"];

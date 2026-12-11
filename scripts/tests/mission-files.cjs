@@ -11,7 +11,7 @@ const {main, pack} = require('../mission-files.cjs');
 const {openPbo} = require('../../producer/portable/lib/pbo-runtime.cjs');
 
 // Golden values re-recorded for the merged grenade and parachute payload.
-const GOLDEN_SHA256 = '75e5967f5e249029f4f6fd2dfb181ab993550c8ed6b381f01966ca2c10a4267a';
+const GOLDEN_SHA256 = 'f57c3af5f3cbddb46bf5e3db7281f8b7786e83b97fb837da69b6deb5de553b77';
 const GOLDEN_MEMBERS = [
     'bellum\\audit-grenades.sqf',
     'bellum\\config.sqf',

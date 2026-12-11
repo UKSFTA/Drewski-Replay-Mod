@@ -2,6 +2,48 @@
 if (!isNil "BAR_started") exitWith {};
 BAR_started = true;
 call compile preprocessFileLineNumbers "bellum\config.sqf";
+// Engine facts, shared with local.sqf.
+// productVersion returns [name, nameShort, version, buildNumber, ...] and the
+// version is scaled by 100: 2.22 reads as 222.
+// ProjectileCreated arrived in Arma 3 2.10, so an older build cannot raise it
+// and its capture would be quietly incomplete. A value that does not parse
+// leaves the capability on, because an unknown version is no proof that the
+// event is missing. The version is an argument so a probe mission can exercise
+// every branch of this check.
+BAR_fnc_engineFacts = {
+    params [["_pv", productVersion]];
+    private _text = str _pv;
+    private _projectiles = true;
+    private _parsed = false;
+    if (_pv isEqualType [] && {count _pv > 3} && {(_pv select 2) isEqualType 0} && {(_pv select 3) isEqualType 0}) then {
+        private _scaled = floor (_pv select 2);
+        private _minor = _scaled mod 100;
+        private _minorText = str _minor;
+        if (_minor < 10) then {_minorText = "0" + _minorText};
+        _text = format ["%1.%2.%3", floor (_scaled / 100), _minorText, floor (_pv select 3)];
+        _projectiles = _scaled >= 210;
+        _parsed = true;
+    };
+    [_parsed, _text, _projectiles]
+};
+BAR_engineFacts = [productVersion] call BAR_fnc_engineFacts;
+BAR_engineProjectiles = BAR_engineFacts select 2;
+// Named so a probe mission can exercise the registration decision with a fixed
+// version, since the engine under test cannot be downgraded.
+BAR_fnc_engineCanProjectiles = { missionNamespace getVariable ["BAR_engineProjectiles", true] };
+// Named for the same reason: a probe passes fixed facts and the log line for
+// every branch is produced by the same code the recorder runs.
+BAR_fnc_engineLog = {
+    params [["_facts", BAR_engineFacts]];
+    if (!(_facts select 0)) exitWith {
+        diag_log format ["BELLUM_ENGINE|version=%1|projectiles=unknown", _facts select 1];
+    };
+    if (_facts select 2) exitWith {
+        diag_log format ["BELLUM_ENGINE|version=%1|projectiles=available", _facts select 1];
+    };
+    diag_log format ["BELLUM_ENGINE|version=%1|projectiles=unavailable|minVersion=2.10", _facts select 1];
+    diag_log "BELLUM_ENGINE|consequence=a thrown or script-created projectile is not captured";
+};
 BAR_verifiedShotSuffixes=createHashMap;
 BAR_fnc_validShot = {
     params ["_r"];
@@ -170,6 +212,10 @@ if (isServer) then {
     diag_log format ["DREWSKI_CAPTURE_CAPS|v2|game=%1|build=%2|tickMs=%3|writer=%4",
         productVersion select 2, productVersion select 3, round (BAR_replayInterval*1000),
         if (BAR_nativeEnabled) then {"native"} else {"rpt"}];
+    // One line always states whether the engine can report a thrown or
+    // script-created projectile, so a quiet capture is never mistaken for a
+    // complete one.
+    [BAR_engineFacts] call BAR_fnc_engineLog;
     // Static mission scenery snapshot, separate from actor capture.
     if (missionNamespace getVariable ["BAR_recordMissionObjects",true]) then {
         private _objects = (allMissionObjects "All") arrayIntersect (allMissionObjects "All");
