@@ -196,6 +196,130 @@ DR365_fnc_fallPose={
 };
 
 BRP_fnc_payload = {params ["_ref"]; BRP_payloads getOrDefault [_ref,[]]};
+// Chunk unload, seek and despawn release objects here instead of deleting them.
+// The key is the spawn class, so a released object only returns to its own class.
+BRP_poolObjects=createHashMap; BRP_poolSize=0;
+BRP_poolCreated=0; BRP_poolReused=0; BRP_poolReleased=0;
+BRP_poolLogDue=0;
+BRP_poolSizeLimit=96; BRP_poolClassLimit=8;
+// Off the map, below the world; no range cull, camera or effects pass reaches it.
+BRP_poolPark=[0,0,-5000];
+// Every variable the replay sets on an actor or vehicle proxy. Release removes all
+// of them, so a reused object is as blank as a newly created one.
+BRP_poolVariables=[
+    "BRP_animation","BRP_animationStart","BRP_appliedAnimation","BRP_appliedPhases","BRP_aimTarget",
+    "BRP_blastProtectionUntil","BRP_bottom","BRP_brakeSaved","BRP_brakeSupported","BRP_carPathReady",
+    "BRP_chute","BRP_dead","BRP_destructionFX","BRP_destructionPlayed","BRP_drive",
+    "BRP_driverAimDisabled","BRP_engineSource","BRP_face","BRP_gesture","BRP_gesturePose",
+    "BRP_gestureStart","BRP_headOverride","BRP_id","BRP_lastBodyPhase","BRP_lights",
+    "BRP_lightOpen","BRP_loadoutKey","BRP_loggedChunk","BRP_magazineAttempt","BRP_magazineHidden",
+    "BRP_moves","BRP_nativeClock","BRP_nativePower","BRP_nativeShots","BRP_nativeTransition",
+    "BRP_navForce","BRP_navIds","BRP_navNext","BRP_navSync","BRP_nvgPosition",
+    "BRP_originOffset","BRP_panel","BRP_panelName","BRP_phaseHandoff","BRP_poseProbe",
+    "BRP_poseTime","BRP_positionAimReady","BRP_powerAI","BRP_powerDriver","BRP_powerHelper",
+    "BRP_powerNext","BRP_powerOrderNext","BRP_powerStamp","BRP_powerStatus","BRP_powerTransform",
+    "BRP_recordedEngine","BRP_recordedHidden","BRP_recordedWeaponDirection","BRP_replayVelocity",
+    "BRP_seat","BRP_shotFrame","BRP_simActive","BRP_soundOnly","BRP_speaker",
+    "BRP_turretActiveUntil","BRP_turretMarker","BRP_turretReady","BRP_turretRefresh","BRP_vehicleCurve",
+    "BRP_vehicleFilterState","BRP_vehiclePose","BRP_vehicleVisual","BRP_weaponRequest","BRP_wreckRetry",
+    "BRD_lastShotTime","BRD_fireCue","BRD_muzzleSample","BRD_recentImpact",
+    "BRV41_fallStamp","BRV42_down","BRV42_hiddenPosition","BRV43_visual","BRV45_identityDue",
+    "BRV45_identityUntil","BRV45_transform","BRV45_transformDue","BRV46_aimSlot","BRV46_poseSignature",
+    "BR102_proxy","BR102_asleep","BR102_detailSlot","DR365_warmUntil","DR365_pauseStamp",
+    "BR89_firedFrame","BR89_lit","BR89_lastBeam","BR89_beaconOffset","BR89_loadRequest",
+    "BR87_locked","BR87_burst","BR87_weaponPaths","BR87_axes","BR103_poseSample",
+    "BR103_fullPose","BR112_nextStance","BR109_doorUntil","BR96_controller","BR96_before",
+    "C2_searchlightOn","C2_patrolLightsOn","C2_lightsUntil","C2A_longBeams","C2_searchlightOffset",
+    "C2_longBeamTuned","C2_beamMounts","C2_beamMountName","C2_policeHeadlightMounts","C2_policeBeamStates",
+    "C2_modelBeamAxis"
+];
+BRP_fnc_poolClear={
+    {
+        {deleteVehicle _x} forEach _y;
+    } forEach BRP_poolObjects;
+    BRP_poolObjects=createHashMap; BRP_poolSize=0;
+    BRP_poolCreated=0; BRP_poolReused=0; BRP_poolReleased=0;
+    BRP_poolLogDue=0;
+};
+// Park a released object. Returns false when the object must be deleted instead.
+BRP_fnc_poolRelease={
+    params ["_o"];
+    if (isNull _o || {isSimpleObject _o}) exitWith {false};
+    if (!(missionNamespace getVariable ["BRP_pool",true])) exitWith {false};
+    private _class=typeOf _o;
+    if (_class=="") exitWith {false};
+    if (!(_o isKindOf "CAManBase")) then {[_o] call BRP_fnc_stopPowertrain;} else {[_o] call BRP_fnc_releasePowerDriver;};
+    [_o] call BRP_fnc_stopEngineAudio;
+    if (_o isKindOf "CAManBase") then {[_o] call BRP_fnc_releaseTurretPose;};
+    {_o setVariable [_x,nil];} forEach BRP_poolVariables;
+    _o enableSimulation false;
+    _o hideObject true;
+    _o allowDamage false;
+    _o setVelocity [0,0,0];
+    _o setPosASL BRP_poolPark;
+    if (_o isKindOf "CAManBase") then {_o setCaptive true;};
+    // Event handlers stay attached; nothing on the object is removed or re-added.
+    private _bucket=BRP_poolObjects getOrDefault [_class,[]];
+    if (BRP_poolSize>=BRP_poolSizeLimit || {count _bucket>=BRP_poolClassLimit}) exitWith {false};
+    _bucket pushBack _o;
+    BRP_poolObjects set [_class,_bucket];
+    BRP_poolSize=BRP_poolSize+1; BRP_poolReleased=BRP_poolReleased+1;
+    true
+};
+// Take a parked object of the requested class, or return objNull to create one.
+BRP_fnc_poolAcquire={
+    params ["_class","_pos"];
+    private _bucket=BRP_poolObjects getOrDefault [_class,[]];
+    if (count _bucket==0) exitWith {objNull};
+    private _o=_bucket deleteAt (count _bucket-1);
+    BRP_poolObjects set [_class,_bucket];
+    BRP_poolSize=BRP_poolSize-1; BRP_poolReused=BRP_poolReused+1;
+    _o hideObject false;
+    _o enableSimulation true;
+    _o allowDamage false;
+    _o setVelocity [0,0,0];
+    if (!isNull objectParent _o) then {moveOut _o;};
+    if (!isNull attachedTo _o) then {detach _o;};
+    _o setPosASL _pos;
+    _o
+};
+BRP_fnc_manHandlers={
+    params ["_o"];
+    _o addEventHandler ["FiredMan", {
+            params ["_unit","_weapon","_muzzle","_mode","_ammo","_mag","_projectile"];
+            if (!isNull objectParent _unit && {_weapon in ((vehicle _unit) weaponsTurret ((vehicle _unit) unitTurret _unit))}) exitWith {};
+            // Replay-only puppets: preserve native muzzle/sound, remove the projectile immediately.
+            _unit setVariable ["BRD_lastShotTime",BRP_time];
+            // Measure the real native shot origin in a weapon-oriented basis.
+            // Only plausible samples enable the occasional reverse muzzle camera.
+            if (!isNull _projectile) then {
+                private _d=vectorNormalized (_unit weaponDirection _weapon);
+                private _r=vectorNormalized (_d vectorCrossProduct [0,0,1]); private _up=_r vectorCrossProduct _d;
+                private _hand=_unit modelToWorldVisualWorld (_unit selectionPosition "righthand");
+                private _delta=(getPosASL _projectile) vectorDiff _hand;
+                _unit setVariable ["BRD_fireCue",[BRP_time,getPosASL _projectile,_d]];
+                private _length=_delta vectorDotProduct _d;
+                if (_length>0.1 && {_length<2} && {vectorMagnitude _delta<2.2} && {vectorMagnitude _r>0.5}) then {
+                    _unit setVariable ["BRD_muzzleSample",[_weapon,_length,_delta vectorDotProduct _r,_delta vectorDotProduct _up]];
+                };
+            };
+            deleteVehicle _projectile;
+            _unit setVariable ["BRP_nativeShots",1+(_unit getVariable ["BRP_nativeShots",0])];
+            _unit setAmmo [_weapon,10000];
+            _unit disableAI "FIREWEAPON";
+        }];
+};
+BRP_fnc_vehicleHandlers={
+    params ["_o"];
+    _o addEventHandler ["Fired",{
+            private _p=_this select 6;
+            private _cfg=configFile >> "CfgAmmo" >> (_this select 4);
+            if (toLower getText (_cfg >> "simulation")=="shotcm" && {count BRP_fxTransient<120}) then {
+                BRP_fxTransient pushBack [_p,diag_tickTime+(getNumber (_cfg >> "timeToLive") max 1)];
+            } else {deleteVehicle _p};
+            (_this select 0) setVariable ["BR89_firedFrame",diag_frameNo];
+        }];
+};
 BRP_fnc_destroyActor = {
     params ["_id"];
     [_id] call BRV41_fnc_removeFall;
@@ -206,7 +330,9 @@ BRP_fnc_destroyActor = {
         [_o] call BRP_fnc_deleteWreckVisual;
         if (_o isKindOf "CAManBase") then {[_o] call BRP_fnc_releaseTurretPose;};
         deleteVehicle (_o getVariable ["BRP_aimTarget",objNull]);
-        if (_o isKindOf "CAManBase") then {moveOut _o;}; if (!isNull attachedTo _o) then {detach _o;}; deleteVehicle _o;
+        if (_o isKindOf "CAManBase") then {moveOut _o;}; if (!isNull attachedTo _o) then {detach _o;};
+        // A released object waits in the pool; only an unpooled object is deleted.
+        if (!([_o] call BRP_fnc_poolRelease)) then {deleteVehicle _o;};
     };
     BRP_actors deleteAt _id; BRP_renderOrder=nil;
 };
@@ -230,52 +356,31 @@ BRP_fnc_createActor = {
     private _pose = _c select 2;
     private _pos = [_pose select 3] call BRP_fnc_worldPosition;
     private _o = objNull;
+    // A known class reuses a parked object of the same spawn class. A substitute
+    // model is not a config class, so it is never pooled.
+    private _steerClass = "BR118_" + _class;
+    private _recordedSteering = !_man && {isClass (configFile >> "CfgVehicles" >> _steerClass)};
+    private _spawnClass = if (_recordedSteering) then {_steerClass} else {_class};
+    if (_known && {missionNamespace getVariable ["BRP_pool",true]}) then {_o = [_spawnClass,_pos] call BRP_fnc_poolAcquire;};
+    private _fresh = isNull _o;
+    if (_fresh) then {BRP_poolCreated=BRP_poolCreated+1;};
     if (_known && {_man}) then {
         private _side = ((_def select 6) - 1) max 0 min 3;
-        _o = (BRP_groups select _side) createUnit [_class,ASLToAGL _pos,[],0,"CAN_COLLIDE"];
+        if (_fresh) then {_o = (BRP_groups select _side) createUnit [_class,ASLToAGL _pos,[],0,"CAN_COLLIDE"];};
         _o disableAI "ALL"; _o enableAI "ANIM"; _o enableAI "WEAPONAIM"; _o enableStamina false;
         _o setAnimSpeedCoef 0;
         _o setCaptive true; _o enableReload false;
-        _o addEventHandler ["FiredMan", {
-            params ["_unit","_weapon","_muzzle","_mode","_ammo","_mag","_projectile"];
-            if (!isNull objectParent _unit && {_weapon in ((vehicle _unit) weaponsTurret ((vehicle _unit) unitTurret _unit))}) exitWith {};
-            // Replay-only puppets: preserve native muzzle/sound, remove the projectile immediately.
-            _unit setVariable ["BRD_lastShotTime",BRP_time];
-            // Measure the real native shot origin in a weapon-oriented basis.
-            // Only plausible samples enable the occasional reverse muzzle camera.
-            if (!isNull _projectile) then {
-                private _d=vectorNormalized (_unit weaponDirection _weapon);
-                private _r=vectorNormalized (_d vectorCrossProduct [0,0,1]); private _up=_r vectorCrossProduct _d;
-                private _hand=_unit modelToWorldVisualWorld (_unit selectionPosition "righthand");
-                private _delta=(getPosASL _projectile) vectorDiff _hand;
-                _unit setVariable ["BRD_fireCue",[BRP_time,getPosASL _projectile,_d]];
-                private _length=_delta vectorDotProduct _d;
-                if (_length>0.1 && {_length<2} && {vectorMagnitude _delta<2.2} && {vectorMagnitude _r>0.5}) then {
-                    _unit setVariable ["BRD_muzzleSample",[_weapon,_length,_delta vectorDotProduct _r,_delta vectorDotProduct _up]];
-                };
-            };
-            deleteVehicle _projectile;
-            _unit setVariable ["BRP_nativeShots",1+(_unit getVariable ["BRP_nativeShots",0])];
-            _unit setAmmo [_weapon,10000];
-            _unit disableAI "FIREWEAPON";
-        }];
+        // A reused object keeps the handlers it registered when it was created.
+        if (_fresh) then {[_o] call BRP_fnc_manHandlers;};
     };
     if (_known && {!_man}) then {
-        private _steerClass = "BR118_" + _class;
-        private _recordedSteering = isClass (configFile >> "CfgVehicles" >> _steerClass);
-        private _spawnClass = if (_recordedSteering) then {_steerClass} else {_class};
-        _o = createVehicleLocal [_spawnClass,ASLToAGL _pos,[],0,"CAN_COLLIDE"];
+        if (_fresh) then {
+            _o = createVehicleLocal [_spawnClass,ASLToAGL _pos,[],0,"CAN_COLLIDE"];
+            [_o] call BRP_fnc_vehicleHandlers;
+        };
         if (_recordedSteering) then {
             _o setVariable ["BR118_steerChannels",getArray ((configOf _o) >> "BR118_steerChannels")];
         };
-        _o addEventHandler ["Fired",{
-            private _p=_this select 6;
-            private _cfg=configFile >> "CfgAmmo" >> (_this select 4);
-            if (toLower getText (_cfg >> "simulation")=="shotcm" && {count BRP_fxTransient<120}) then {
-                BRP_fxTransient pushBack [_p,diag_tickTime+(getNumber (_cfg >> "timeToLive") max 1)];
-            } else {deleteVehicle _p};
-            (_this select 0) setVariable ["BR89_firedFrame",diag_frameNo];
-        }];
         _o enableSimulation false;
         if (_o isKindOf "LandVehicle") then {[_o] call BRP_fnc_prepareEngineAudio;};
     };
@@ -552,6 +657,13 @@ BRP_fnc_applyEnvironment = {
 };
 BRP_fnc_renderActors = {
     private _profile=missionNamespace getVariable ["BRV44_profile",false];
+    // One pool line every 30 seconds of playback, and none while the pool is off.
+    if (BRP_playing && {diag_tickTime>=BRP_poolLogDue}) then {
+        BRP_poolLogDue=diag_tickTime+30;
+        if (missionNamespace getVariable ["BRP_pool",true]) then {
+            diag_log format ["DREWSKI_POOL|created=%1|reused=%2|released=%3|pooled=%4",BRP_poolCreated,BRP_poolReused,BRP_poolReleased,BRP_poolSize];
+        };
+    };
     private _t0=diag_tickTime;
     private _t1=diag_tickTime;
     call BRV41_fnc_fallCleanup;
