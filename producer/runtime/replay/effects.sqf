@@ -136,7 +136,7 @@ BRP_fnc_effectEvent={
                     };
                 };
             };
-            if (_muzzle!="" && {!((_state select [0,3]) isEqualTo [_recorded,_muzzle,_r select 8])}) then {
+            if (_muzzle!="" && {((_state select [0,3]) isNotEqualTo [_recorded,_muzzle,_r select 8])}) then {
                 _host selectWeaponTurret [_recorded,_path,_muzzle,_r select 8];
                 _state=weaponState [_host,_path];
             };
@@ -145,7 +145,7 @@ BRP_fnc_effectEvent={
             // Use the recorded muzzle mode for the flash. The Fired handler discards its round.
             if (_mag!="" && {_loaded!=_mag} && {_mag in (_host magazinesTurret _path)}) then {
                 private _loadKey=[_path,_recorded,_mag];
-                if !(_loadKey isEqualTo (_host getVariable ["BR89_loadRequest",[]])) then {
+                if (_loadKey isNotEqualTo (_host getVariable ["BR89_loadRequest",[]])) then {
                     _host loadMagazine [_path,_recorded,_mag]; _host setVariable ["BR89_loadRequest",_loadKey];
                 };
                 _state=weaponState [_host,_path]; _loaded=_state param [3,""];

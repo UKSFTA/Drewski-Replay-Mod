@@ -42,7 +42,7 @@ BRP_fnc_lightApply={
 BRP_fnc_lightFrame={
     if (BRP_lightOverride && {diag_tickTime>=BRP_lightCheck}) then {
         BRP_lightCheck=diag_tickTime+1;
-        if !(date isEqualTo BRP_lightDate) then {setDate BRP_lightDate;};
+        if (date isNotEqualTo BRP_lightDate) then {setDate BRP_lightDate;};
     };
 };
 BRP_fnc_lightUI={

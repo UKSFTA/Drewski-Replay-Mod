@@ -418,7 +418,7 @@ BRP_fnc_loadTime = {
         {
             private _old=_oldContext getOrDefault [_x,[]]; private _current=BRP_context get _x;
             private _equipmentChanged=!_advance || {count _old==0} || {((_old select 3) select 1)!=((_current select 3) select 1)};
-            private _visualChanged=_equipmentChanged || {!((_old select 3) isEqualTo (_current select 3))} || {(_old select 5)!=(_current select 5)};
+            private _visualChanged=_equipmentChanged || {((_old select 3) isNotEqualTo (_current select 3))} || {(_old select 5)!=(_current select 5)};
             if (_equipmentChanged) then {[_x] call BRP_fnc_loadout;};
             if (_visualChanged) then {[_x] call BRP_fnc_visual;};
             if (!_advance) then {

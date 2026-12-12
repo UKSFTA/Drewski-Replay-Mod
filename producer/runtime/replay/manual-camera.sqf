@@ -202,7 +202,7 @@ DRC_fnc_walkFrame={
     if (vectorMagnitude _travel>0.001) then {
         private _chest=_base vectorAdd [0,0,0.95];
         private _hits=lineIntersectsSurfaces [_chest,(_next vectorAdd [0,0,0.95]) vectorAdd ((vectorNormalized _travel) vectorMultiply 0.19),BRP_camera,objNull,true,1,"GEOM","NONE"];
-        if !(_hits isEqualTo []) then {
+        if (_hits isNotEqualTo []) then {
             private _n=(_hits select 0) select 1; _n=vectorNormalized [_n select 0,_n select 1,0];
             _travel=_travel vectorDiff (_n vectorMultiply ((_travel vectorDotProduct _n) min 0));
             _next=_base vectorAdd _travel;

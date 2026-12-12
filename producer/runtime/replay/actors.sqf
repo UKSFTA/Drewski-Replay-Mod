@@ -474,7 +474,7 @@ BRP_fnc_visual = {
             _o setVariable ["BRP_nvgPosition",_v param [28,-1,[0]]];
             [_o] call BRP_fnc_syncNVG;
             private _lights=[_v select 15,_v select 16];
-            if !(_lights isEqualTo (_o getVariable ["BRP_lights",[]])) then {
+            if (_lights isNotEqualTo (_o getVariable ["BRP_lights",[]])) then {
                 _o action [if (_v select 15) then {"GunLightOn"} else {"GunLightOff"},_o];
                 _o action [if (_v select 16) then {"IRLaserOn"} else {"IRLaserOff"},_o];
                 _o setVariable ["BRP_lights",_lights];
@@ -482,7 +482,7 @@ BRP_fnc_visual = {
         } else {
             _o setVariable ["BRP_recordedEngine",(_v select 17) && {!_dead}];
             private _beam=_v param [28,[]];
-            if (_beam isEqualType [] && {count _beam==4} && {!(_beam isEqualTo (_o getVariable ["BR89_lastBeam",[]]))}) then {
+            if (_beam isEqualType [] && {count _beam==4} && {(_beam isNotEqualTo (_o getVariable ["BR89_lastBeam",[]]))}) then {
                 ["alessio"] call BR89_fnc_startLampRig;
                 _o setVariable ["BR89_lastBeam",+_beam];
                 _o setVariable ["C2A_longBeams",_beam select 0];
@@ -548,7 +548,7 @@ BRP_fnc_loadout = {
         };
         {_key pushBack ((_loadout select _x) param [0,""]);} forEach [3,4,5];
         _key append (_loadout select [6,4]);
-        if !(_key isEqualTo (_o getVariable ["BRP_loadoutKey",[]])) then {
+        if (_key isNotEqualTo (_o getVariable ["BRP_loadoutKey",[]])) then {
             [_o] call BRP_fnc_restoreMagazine;
             _o setVariable ["BRP_magazineAttempt",[]];
             _o setUnitLoadout [_loadout,true];
@@ -628,7 +628,7 @@ BRP_fnc_applyEnvironment = {
     params [["_snap",false]];
     private _v=BRP_environmentPending;
     if (count _v!=8) exitWith {};
-    if (!BRP_lightOverride && {!(BRP_recordedDate isEqualTo (missionNamespace getVariable ["BRP_date",[]]))}) then {setDate BRP_recordedDate; BRP_date=+BRP_recordedDate;};
+    if (!BRP_lightOverride && {(BRP_recordedDate isNotEqualTo (missionNamespace getVariable ["BRP_date",[]]))}) then {setDate BRP_recordedDate; BRP_date=+BRP_recordedDate;};
     if (count BR91_weatherOverride==3) then {
         _v=+_v;
         _v set [2,1000*(BR91_weatherOverride select 0)];
@@ -648,7 +648,7 @@ BRP_fnc_applyEnvironment = {
     // A force is allowed only once after an explicit seek/initial load.
     if (_snap) then {forceWeatherChange; diag_log format ["Drewski Replay Mod weather snap t=%1",BRP_time];};
     private _weather=_v select [3,5];
-    if (_snap || {!(_weather isEqualTo (missionNamespace getVariable ["BRP_weather",[]]))}) then {
+    if (_snap || {(_weather isNotEqualTo (missionNamespace getVariable ["BRP_weather",[]]))}) then {
         _seconds setFog (_v select 3); _seconds setRain ((_v select 4)/1000);
         private _wind = _v select 5; setWind [_wind select 0,_wind select 1,true];
         _seconds setWaves ((_v select 6)/1000); _seconds setLightnings ((_v select 7)/1000);
@@ -700,7 +700,7 @@ BRP_fnc_renderActors = {
             private _hz=if (_d2<=_closeSq) then {0} else {if (_d2<=_detailSq) then {20} else {if (_d2<=4*_detailSq) then {12} else {8}}};
             private _signature=[_o getVariable ["BRP_animation",""],_o getVariable ["BRP_gesture",""],_o getVariable ["BRP_animationStart",-1],_o getVariable ["BRP_gestureStart",-1],_o getVariable ["BRP_dead",false],_o getVariable ["BRV42_down",false],objectParent _o,BRP_rate];
             private _slot=if (_hz==0) then {-1} else {floor (_now*_hz+(_id mod 12)/12)};
-            _updatePose=_hz==0 || {_slot!=(_o getVariable ["BR102_detailSlot",-2])} || {!(_signature isEqualTo (_o getVariable ["BRV46_poseSignature",[]]))};
+            _updatePose=_hz==0 || {_slot!=(_o getVariable ["BR102_detailSlot",-2])} || {(_signature isNotEqualTo (_o getVariable ["BRV46_poseSignature",[]]))};
             if (_updatePose) then {_o setVariable ["BR102_detailSlot",_slot]; _o setVariable ["BRV46_poseSignature",_signature]};
         };
         if (_man && {!BRP_playing || {BRP_loading} || {_x select 4}}) then {_o setVariable ["BRV46_poseSignature",[]];};
@@ -766,7 +766,7 @@ BRP_fnc_renderActors = {
             // Refresh periodically to correct engine drift; always commit on seeks.
             private _stationary=_man && {BRP_playing} && {!BRP_loading} && {!(_x select 4)} && {(_x select 3)>(_detailDistance*0.35)^2} && {count _a>=12} && {count _b>=12} && {(_a select 11) isEqualTo (_b select 11)} && {(_a select 4) isEqualTo (_b select 4)} && {(_a select 5) isEqualTo (_b select 5)} && {vectorMagnitude (_a select 6)<0.01} && {vectorMagnitude (_b select 6)<0.01};
             private _key=if (_stationary) then {[_a select 11,_dir,_up]} else {[]};
-            if (!_stationary || {!(_key isEqualTo (_o getVariable ["BRV45_transform",[]]))} || {_now>=(_o getVariable ["BRV45_transformDue",0])} || {(_o getVariable ["BRP_poseTime",-1])<0}) then {
+            if (!_stationary || {(_key isNotEqualTo (_o getVariable ["BRV45_transform",[]]))} || {_now>=(_o getVariable ["BRV45_transformDue",0])} || {(_o getVariable ["BRP_poseTime",-1])<0}) then {
                 private _pt=if (_profile) then {diag_tickTime} else {0};
                 [_o,_a,_b,_f,_gap,_dir,_up] call BRP_fnc_placeActor;
                 _o setVariable ["BRV45_transform",_key];

@@ -81,7 +81,7 @@ DRL_fnc_frame={
             _yaw=(_toCamera select 0) atan2 (_toCamera select 1);
             _rig set [2,_yaw];
         };
-        private _dirty=!((_rig select 1) isEqualTo _settings);
+        private _dirty=((_rig select 1) isNotEqualTo _settings);
         {
             (_pattern select _forEachIndex) params ["_angle","_elev","_power"];
             private _bearing=_yaw+_angle;

@@ -48,7 +48,7 @@ DRL_fnc_teamFrame={
         private _reach=DRL_distance*0.65;
         _lamp setPosASL (_head vectorAdd (_view vectorMultiply _reach) vectorAdd [0,0,0.28]);
         private _settings=[_team,DRL_dim,DRL_distance];
-        if !((_y select 1) isEqualTo _settings) then {
+        if ((_y select 1) isNotEqualTo _settings) then {
             _lamp setLightColor (DRL_teamRGB select _team);
             _lamp setLightAttenuation [0,1,0,1,_reach+0.65,_reach+1.55];
             _lamp setLightIntensity ((1+_reach^2)*4*DRL_dim);
