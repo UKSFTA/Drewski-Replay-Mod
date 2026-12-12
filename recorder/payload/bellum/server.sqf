@@ -74,7 +74,17 @@ BAR_fnc_finishSession = {
     {private _h=_y; private _p=BAR_deliveryPeers getOrDefault [_x,[0]];
         ["BELLUM_DELIVERY_END78",[_h select 0,_h select 1,_h select 2,_p select 0,_h select 3,diag_tickTime-(_h select 4)]] call BAR_fnc_deliveryLog;
     } forEach BAR_deliveryOwnerHealth;
-    diag_log format ["BELLUM_RECORDER_HEALTH|END|loss=%1",BAR_lossReasons];
+    // Capture totals close the round's one summary line. Each counter is read
+    // defensively, so a machine that never ran the local payload prints a
+    // coherent zero line instead of an error. Claimed counts every projectile
+    // the recorder took, so a shot captured on the fired path is included.
+    diag_log format ["BELLUM_RECORDER_HEALTH|END|loss=%1|projectiles=seen:%2,claimed:%3,rejected:%4,deduped:%5|localDropped:%6",
+        BAR_lossReasons,
+        missionNamespace getVariable ["BAR_createdSeen",0],
+        missionNamespace getVariable ["BAR_shotId",0],
+        missionNamespace getVariable ["BAR_createdRejects",0],
+        missionNamespace getVariable ["BAR_createdDuplicates",0],
+        missionNamespace getVariable ["BAR_localDropped",0]];
     if (BAR_nativeEnabled && {count BAR_queue>0}) then {
         private _remaining={(_x select 0)!="deliveryCommit"} count BAR_queue;
         BAR_dropped=BAR_dropped+_remaining;["nativeShutdownUnwritten",_remaining,[]] call BAR_fnc_deliveryNote;
