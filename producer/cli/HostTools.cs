@@ -29,13 +29,13 @@ namespace Bellum.Cli {
             return Path.GetDirectoryName(Producer("export.cjs"));
         }
 
-        // A runtime file the tool ships. Missing or unreadable yields empty
-        // text, so a stale-replay warning never becomes a refusal.
+        // A runtime file the tool ships. Null means absent or unreadable, so
+        // the caller names that fault: empty text hid an unchecked replay once.
         public static string ProducerText(string relative) {
             try { return File.ReadAllText(Producer(relative)); }
-            catch (CliException) { return String.Empty; }
-            catch (IOException) { return String.Empty; }
-            catch (UnauthorizedAccessException) { return String.Empty; }
+            catch (CliException) { return null; }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
         }
 
         public static string Scripts(string name) {

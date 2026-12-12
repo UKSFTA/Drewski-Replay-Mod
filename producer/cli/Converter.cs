@@ -42,7 +42,10 @@ namespace Bellum.Cli {
                 Directory.CreateDirectory(destination);
                 string export=HostTools.Producer("export.cjs");
                 // The stamp travels inside the replay, so a stale replay can name itself.
-                string runtimeRevision=RuntimeRevision.Read(HostTools.ProducerText("runtime/replay/version.sqf"));
+                string runtimeText=HostTools.ProducerText("runtime/replay/version.sqf");
+                string runtimeRevision=runtimeText==null ? String.Empty : RuntimeRevision.Read(runtimeText);
+                // Name the fault once: a conversion with no stamp cannot be checked later.
+                if (runtimeText==null) Console.Error.WriteLine("Cannot read runtime/replay/version.sqf, so the converted replay carries no runtime revision.");
                 foreach (Round round in rounds) {
                     Console.Out.WriteLine("Exporting round "+round.Number.ToString(CultureInfo.InvariantCulture));
                     string stage=Path.Combine(job,"session-"+round.Number.ToString(CultureInfo.InvariantCulture));

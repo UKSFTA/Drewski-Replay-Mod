@@ -171,9 +171,10 @@ Advanced:
             // A replay carries its own runtime copy. Say so when that copy is
             // older than this toolkit, then install anyway: the warning never
             // changes the exit code.
-            string warning=RuntimeRevision.Warning(
-                RuntimeRevision.Read(HostTools.ProducerText("runtime/replay/version.sqf")),
-                EmbeddedRuntime(positional[0],node));
+            string shipped=HostTools.ProducerText("runtime/replay/version.sqf");
+            string warning=shipped==null
+                ? "Cannot read runtime/replay/version.sqf from this toolkit, so the runtime revision of this replay is not checked."
+                : RuntimeRevision.Warning(RuntimeRevision.Read(shipped),EmbeddedRuntime(positional[0],node));
             if (warning!=null) Console.Error.WriteLine(warning);
             int code=Packer.Run("install",positional[0],destination,node);
             if (code==CliException.Success) {

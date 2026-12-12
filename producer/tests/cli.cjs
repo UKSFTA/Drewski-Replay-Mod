@@ -38,15 +38,28 @@ function binary(argument) {
         'producer/cli/bin/Release/net10.0/drewski-replay.exe',
         'producer/cli/bin/linux-x64/drewski-replay',
         'producer/cli/bin/win-x64/drewski-replay.exe'
-    ].map(p=>path.join(root,p));
-    for (const candidate of built) if (fs.existsSync(candidate)) return candidate;
-    return null;
+    ].map(p=>path.join(root,p)).filter(p=>fs.existsSync(p));
+    // Newest first: a publish elsewhere used to sit behind an older convenience
+    // build, so the suite tested a tool from hours before the source.
+    built.sort((a,b)=>fs.statSync(b).mtimeMs-fs.statSync(a).mtimeMs);
+    return built.length ? built[0] : null;
 }
 function shell() {
     return process.platform==='win32' ? 'powershell.exe' : 'pwsh';
 }
 function has(program) {
     return spawnSync(program,['--version'],{encoding:'utf8'}).status===0;
+}
+// Build the tool from this tree before discovery. A stale convenience build
+// once reported two failures for source that was already correct.
+function buildTool() {
+    if (!has('dotnet')) {
+        console.log('NOTE: dotnet is not installed, so the discovered binary is tested as found.');
+        return;
+    }
+    const built = spawnSync('dotnet',['build',path.join(root,'producer','cli'),'-c','Release','--nologo'],{encoding:'utf8'});
+    if (built.error) { check(false,'dotnet build did not start: '+built.error.message); return; }
+    check(built.status===0, 'dotnet build exited '+built.status+': '+((built.stdout||'')+(built.stderr||'')).slice(-600));
 }
 function run(file,args) {
     return spawnSync(file,args,{encoding:'utf8'});
@@ -89,11 +102,16 @@ function main(argv) {
     for (const engine of required) {
         if (!['pwsh','powershell'].includes(engine)) throw new Error('Unknown engine '+engine);
     }
+    // Without --binary the suite tests the tool this tree builds. Rebuild first:
+    // a convenience build from nine hours before the source once reported two
+    // failures for code that was already fixed, and nothing named the binary.
+    if (!chosen && !process.env.DREWSKI_REPLAY) buildTool();
     const tool = binary(chosen);
     if (!tool) {
         console.log('SKIP: no drewski-replay binary. Build producer/cli or pass --binary.');
         return 0;
     }
+    console.log('Tool: '+tool+' ('+fs.statSync(tool).mtime.toISOString()+')');
     const cliExtra = ['--binary', tool];
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'DrewskiCliTest-'));
     try {
@@ -265,6 +283,7 @@ function syntheticReplay(scratch) {
 // A stamped replay and a legacy one: the current runtime installs quietly, and
 // an older replay warns in one line but still installs with exit 0.
 function runtimeStamp(tool, scratch) {
+    const before = failures;
     const source = fs.readFileSync(path.join(root,'producer','runtime','replay','version.sqf'),'utf8');
     const match = /BRP_runtimeRevision\s*=\s*"([^"\s]*)"/.exec(source);
     check(match!==null, 'the runtime version file holds no revision constant');
@@ -292,7 +311,36 @@ function runtimeStamp(tool, scratch) {
     check(warnedText.split('\n').filter(line=>line.indexOf('carries no runtime revision')>=0).length===1,
         'a legacy replay printed more than one warning: '+warnedText.slice(-400));
     check(fs.existsSync(path.join(legacyDir,path.basename(legacy))), 'a legacy replay was not installed');
-    console.log('PASS: a current replay installs quietly and a legacy one warns once and still installs.');
+    missingShipped(tool, legacy, scratch);
+    if (failures===before) console.log('PASS: a current replay installs quietly and a legacy one warns once and still installs.');
+}
+
+// A toolkit that cannot read its own revision must say so once, then install.
+// The copy carries the binary, the packer script and no runtime/replay/version.sqf.
+function missingShipped(tool, pbo, scratch) {
+    const home = path.join(scratch,'no-revision');
+    const binaryDir = path.join(home,'producer','cli');
+    const lib = path.join(home,'producer','portable','lib');
+    fs.mkdirSync(lib,{recursive:true});
+    fs.mkdirSync(path.join(home,'scripts'),{recursive:true});
+    fs.cpSync(path.dirname(tool),binaryDir,{recursive:true});
+    // Producer() only needs the marker file; Scripts() needs the packer beside it.
+    fs.writeFileSync(path.join(home,'producer','export.cjs'),'// fixture\n');
+    for (const name of ['pbo-runtime.cjs','replay-manifest.cjs','native-pack.cjs','animation-names.json'])
+        fs.copyFileSync(path.join(root,'producer','portable','lib',name),path.join(lib,name));
+    fs.copyFileSync(path.join(root,'scripts','mission-files.cjs'),path.join(home,'scripts','mission-files.cjs'));
+    const binary = path.join(binaryDir,path.basename(tool));
+    const out = path.join(scratch,'no-revision-install');
+    const result = run(binary,['replay',pbo,out,'--node',whichNode()]);
+    const text = (result.stdout||'')+(result.stderr||'');
+    const line = 'Cannot read runtime/replay/version.sqf from this toolkit, so the runtime revision of this replay is not checked.';
+    check(result.status===0, 'a toolkit with no shipped revision exited '+result.status+': '+text.slice(-400));
+    check(text.includes(line), 'a toolkit with no shipped revision stayed silent: '+text.slice(-400));
+    check(text.split('\n').filter(entry=>entry.includes('Cannot read runtime/replay/version.sqf')).length===1,
+        'a toolkit with no shipped revision printed the fault more than once: '+text.slice(-400));
+    check(!/Replay runtime |carries no runtime revision/.test(text), 'an unchecked replay still claimed a revision mismatch: '+text.slice(-400));
+    check(fs.existsSync(path.join(out,path.basename(pbo))), 'a replay installed by a toolkit with no shipped revision was not written');
+    console.log('PASS: a toolkit that cannot read its revision says so once and still installs.');
 }
 
 // One argument: --missions points at a temporary folder, so the detection path
