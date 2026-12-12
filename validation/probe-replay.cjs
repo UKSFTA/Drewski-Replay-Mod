@@ -49,7 +49,10 @@ const PROTON = process.env.BRP_PROTON
     || path.join(os.homedir(), '.steam/steam/compatibilitytools.d/Proton-CachyOS Latest/proton');
 const STEAM_ROOT = process.env.STEAM_ROOT || path.join(os.homedir(), '.steam/steam');
 const MOD_DIR = process.env.BRP_MOD || '';
-const WINDOW = { x: 0, y: 0, width: 1280, height: 720 };
+// The window the client runs in. A visual check must run at the display's own
+// resolution, because the HUD is sized in safe-zone units and a small window
+// makes every size look wrong for the wrong reason.
+let WINDOW = { x: 0, y: 0, width: 1280, height: 720 };
 const REPO = path.join(__dirname, '..');
 
 // The frame gap the run holds itself to. Measured on this machine during the
@@ -875,7 +878,17 @@ function portOf(text) {
 // exported before those fixes and the probe must weigh them as the repository
 // ships them. Every other runtime file stays as the archive holds it, because the
 // page layout of an older export is read only by the runtime of its own day.
-const SHIPPED = ['warmup.sqf', 'powertrain.sqf', 'bootstrap.sqf'];
+// Files the probe weighs from the checkout rather than the archive. The whole
+// runtime travels together, because a moved function breaks when half of it is
+// new: shipping the checkout's HUD without its pause.sqf once lost
+// BRP_fnc_pausedState mid-playback. The page reader is the one exception: an
+// archive patches replay\read117.sqf at export to decode its own compact pages,
+// so the reader and the export must stay a pair.
+const SHIPPED = (() => {
+    const skip = new Set(['read117.sqf']);
+    const dir = path.join(REPO, 'producer/runtime/replay');
+    return fs.readdirSync(dir).filter(name => name.endsWith('.sqf') && !skip.has(name)).sort();
+})();
 // A fidelity run needs the two files the sampler lives in. The archived replay
 // was exported before them, so the run ships both from this checkout; the gate
 // stays off in every other run.
@@ -1011,7 +1024,10 @@ function durationOf(input) {
     return found ? Number(found[1]) : null;
 }
 
-const PROFILE = 'language="English";\n'
+// Written when the profile folder is created, so a stated window size reaches
+// the file rather than the value the module held at load.
+function profileText() {
+    return 'language="English";\n'
     + 'displayMode=0;\n'
     + 'winX=' + WINDOW.x + ';\n'
     + 'winY=' + WINDOW.y + ';\n'
@@ -1023,6 +1039,7 @@ const PROFILE = 'language="English";\n'
     + 'fullScreenHeight=' + WINDOW.height + ';\n'
     + 'renderWidth=' + WINDOW.width + ';\n'
     + 'renderHeight=' + WINDOW.height + ';\n';
+}
 
 // ------------------------------------------------------------- the client
 
@@ -1495,6 +1512,11 @@ function parseArguments(argv) {
             options.stated = true;
         }
         else if (argument === '--mod') options.mod = rest[index += 1] || '';
+        else if (argument === '--window') {
+            const size = /^(\d+)x(\d+)$/.exec(rest[index += 1] || '');
+            if (!size) throw new Absent('--window states WIDTHxHEIGHT, and the value given is not');
+            WINDOW = { x: 0, y: 0, width: Number(size[1]), height: Number(size[2]) };
+        }
         else if (argument === '--server') options.server = true;
         else if (argument === '--pair') {
             options.pair = true;
@@ -1682,7 +1704,7 @@ function main(argv) {    let options;
 
     try {
         fs.mkdirSync(profiles, { recursive: true });
-        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), PROFILE);
+        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), profileText());
         fs.mkdirSync(area, { recursive: true });
 
         // The autotest mission resolves as `<name>.<world>`: the engine opens
