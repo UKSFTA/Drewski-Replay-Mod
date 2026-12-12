@@ -108,7 +108,9 @@ BRP_fnc_fidelityLine = {
     BRP_fidelityLines = BRP_fidelityLines + 1;
 };
 
-BRP_fidelityEH = addMissionEventHandler ["EachFrame", {
+// One frame of the recorder. It is stated as a named function so the headless
+// bootstrap can call it from its clock loop, where no EachFrame handler runs.
+BRP_fnc_fidelityFrame = {
     if (!BRP_fidelityOn || {isNil "BRP_actors"}) exitWith {};
     if (isNil "BRP_chunk") exitWith {};
     private _ids = keys BRP_actors;
@@ -150,7 +152,8 @@ BRP_fidelityEH = addMissionEventHandler ["EachFrame", {
             [_id] call BRP_fnc_fidelityLine;
         };
     };
-}];
+};
+BRP_fidelityEH = addMissionEventHandler ["EachFrame", {call BRP_fnc_fidelityFrame;}];
 
 BRP_fidelityEndEH = addMissionEventHandler ["Ended", {
     diag_log format ["FID|end|lines=%1|seconds=%2|skipped=%3", BRP_fidelityLines, round (diag_tickTime - BRP_fidelityStart), BRP_fidelitySkipped];

@@ -17,13 +17,6 @@ BRP_fnc_zoomTimeline = {
     private _left=((call BRP_fnc_cursorTime)-_width/2) max 0 min ((BRP_duration-_width) max 0);
     BRP_window=[_left,(_left+_width) min (BRP_duration max 1)];
 };
-BRP_fnc_pausedState = {
-    private _overlay=uiNamespace getVariable ["BRP_overlay",displayNull];
-    if (isNull _overlay) exitWith {};
-    private _badge=_overlay displayCtrl 121;
-    if (isNull _badge) exitWith {};
-    _badge ctrlShow (!BRP_playing && {!BRP_cursor});
-};
 BRP_fnc_buildHud = {
     params ["_display","_interactive"];
     private _x=safeZoneX+0.035*safeZoneW; private _y=safeZoneY+0.80*safeZoneH; private _w=0.93*safeZoneW;
