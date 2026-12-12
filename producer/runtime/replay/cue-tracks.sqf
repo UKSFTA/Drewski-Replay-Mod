@@ -1,7 +1,7 @@
 /* Only compact F362 cue lists use this decoder. */
 DRM362_fnc_expandFlights={
     params ["_packed"];
-    if !((_packed param [0,[]]) isEqualTo "F362") exitWith {_packed};
+    if ((_packed param [0,[]]) isNotEqualTo "F362") exitWith {_packed};
     _packed params ["_tag","_count","_other","_tracks"];
     private _rows=[];_rows resize _count;
     {_rows set [_x select 0,_x select 1]} forEach _other;
@@ -26,7 +26,7 @@ DRM362_prefixMatrices=createHashMap;
 DRM362_zipColumns=createHashMap;
 DRM362_fnc_expandTracks={
     params ["_packet",["_seekOnly",false]];
-    if !((_packet param [0,""]) isEqualTo "D362") exitWith {_packet};
+    if ((_packet param [0,""]) isNotEqualTo "D362") exitWith {_packet};
     {
         {
             private _run=_x;
@@ -40,7 +40,7 @@ DRM362_fnc_expandTracks={
                 if (_triangle isEqualTo []) then {
                     for "_i" from 0 to (_n-1) do {
                         private _r=[];
-                        for "_j" from 0 to (_n-1) do {_r pushBack ([0,1] select (_j>=_i))};
+                        for "_j" from 0 to (_n-1) do {_r pushBack (parseNumber (_j>=_i))};
                         _triangle pushBack _r;
                     };
                     DRM362_prefixMatrices set [_n,_triangle];
@@ -48,7 +48,7 @@ DRM362_fnc_expandTracks={
             };
             private _rows=[];
             // Typical seek runs need only the ordinal and millisecond columns.
-            if (_seekOnly && {!(_triangle isEqualTo [])} &&
+            if (_seekOnly && {(_triangle isNotEqualTo [])} &&
                 {(_first select [0,2]) isEqualTo [1,1]} &&
                 {((_streams select 1) select [0,2]) isEqualTo [1,1]}) then {
                 _rows=matrixTranspose ([_first select 2,(_streams select 1) select 2] matrixMultiply _triangle);
