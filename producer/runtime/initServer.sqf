@@ -88,4 +88,43 @@ BR102_fnc_seekPlan={
 
 // The only playable slot is the observer. Release client-owned global groups and
 // units with the session instead of letting them migrate into the next viewing.
-addMissionEventHandler ["HandleDisconnect",{endMission "END1"; false}];
+// The handler states the departing unit but not its owner id, and the player is
+// still listed in allPlayers while it runs, so the release and the end test wait
+// a moment for the session to be given up. A mission that still has a viewer
+// keeps running, and a server that has never had one is never touched: this
+// handler only runs on a disconnect.
+BR102_defaultView=viewDistance;
+BR102_defaultObjectView=objectViewDistance;
+addMissionEventHandler ["HandleDisconnect",{
+    params ["_unit","_id"];
+    [_unit,_id] spawn {
+        params ["_unit","_id"];
+        sleep 2;
+        // Release what the session owned, so nothing it created is driven by the
+        // next viewing. Its group goes with its units; a group that still holds
+        // another unit is left alone.
+        if (!isNull _unit) then {
+            private _group=group _unit;
+            if (isNull _group) then {
+                deleteVehicle _unit;
+            } else {
+                {if (!isNull _x) then {deleteVehicle _x;};} forEach (units _group);
+                if (count units _group==0) then {deleteGroup _group;};
+            };
+        };
+        // Forget what the session asked for and what it changed: the seek request
+        // it left queued, and the view distances it stated. Date and weather are
+        // restated by every viewing and by the replay's own environment.
+        BR102_serverRequest=[];
+        setViewDistance BR102_defaultView;
+        setObjectViewDistance BR102_defaultObjectView;
+        // The mission ends only when no viewer is left, and it states why.
+        if (count allPlayers==0) then {
+            diag_log format ["Drewski Replay Mod dedicated replay: client %1 left, no viewers remain, ending",_id];
+            endMission "END1";
+        } else {
+            diag_log format ["Drewski Replay Mod dedicated replay: client %1 left, %2 viewer(s) remain",_id,count allPlayers];
+        };
+    };
+    false
+}];
