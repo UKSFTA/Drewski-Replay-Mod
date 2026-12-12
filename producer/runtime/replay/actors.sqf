@@ -213,7 +213,7 @@ BRP_poolVariables=[
     "BRP_driverAimDisabled","BRP_engineSource","BRP_face","BRP_gesture","BRP_gesturePose",
     "BRP_gestureStart","BRP_headOverride","BRP_id","BRP_lastBodyPhase","BRP_lights",
     "BRP_lightOpen","BRP_loadoutKey","BRP_loggedChunk","BRP_magazineAttempt","BRP_magazineHidden",
-    "BRP_moves","BRP_nativeClock","BRP_nativePower","BRP_nativeShots","BRP_nativeTransition",
+    "BRP_moves","BRP_nativeClock","BRP_nativePower","BRP_nativeProgress","BRP_nativeShots","BRP_nativeTransition",
     "BRP_navForce","BRP_navIds","BRP_navNext","BRP_navSync","BRP_nvgPosition",
     "BRP_originOffset","BRP_panel","BRP_panelName","BRP_phaseHandoff","BRP_poseProbe",
     "BRP_poseTime","BRP_positionAimReady","BRP_powerAI","BRP_powerDriver","BRP_powerHelper",

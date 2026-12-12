@@ -118,6 +118,9 @@ BRP_fnc_animate={
     private _speed=_speedA+(_speedB-_speedA)*_fraction;
     _actor setVariable ["BRP_appliedAnimation",_body];
     _actor setVariable ["BRP_lastBodyPhase",[_actor,_body,0,_movesName,_start,_a,_b,_fraction] call BRP_fnc_posePhase];
+    // The body came from the baked page this frame, so the phase was read from
+    // the recording rather than chosen by the engine's own clock.
+    [_actor,false] call BRP_fnc_countPose;
     _actor setVariable ["BRP_nativeTransition",[]];
     _actor setVariable ["BRP_phaseHandoff",[]];
     _actor setVariable ["BR96_controller",nil];

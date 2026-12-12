@@ -54,21 +54,39 @@ BRP_fnc_transitionBody={
     if (_target) then {
         if (_settled<0) then {_settled=BRP_time; _active set [2,_settled];};
     } else {_settled=-1; _active set [2,-1];};
+    // The hold exists to blend the graph, not to own the clock. A displayed
+    // progress that has not moved for 250 ms means the engine's clock is not
+    // following the recording, so the recorded phase takes the body back
+    // instead of the position advancing while the clip stands still.
+    private _stalled=false;
+    if (_target) then {
+        private _now=_o getUnitMovesInfo 0;
+        private _progress=_o getVariable ["BRP_nativeProgress",[]];
+        if (count _progress==2 && {abs (_now-(_progress select 0))<0.00001} && {BRP_time-(_progress select 1)>=250}) then {_stalled=true;};
+        if (count _progress!=2 || {abs (_now-(_progress select 0))>=0.00001}) then {_o setVariable ["BRP_nativeProgress",[_now,BRP_time]];};
+    };
     // As soon as the graph has blended to the destination, resume frame poses.
     // The old extra 180 ms deliberately left legs on the coarse simulation clock.
     private _done=_target && {(_o getUnitMovesInfo 3)>=0.98};
     private _expired=BRP_time-(_active select 1)>1500;
-    if (!_done && {!_expired}) exitWith {true};
-    if (_target) then {
+    if (!_done && {!_expired} && {!_stalled}) exitWith {true};
+    if (_target && {!_stalled}) then {
         // Ease the residual phase difference away after the native transition;
         // don't jump from its final frame straight to the recorded walk-cycle phase.
         _o setVariable ["BRP_phaseHandoff",[_o getUnitMovesInfo 0,BRP_time]];
     } else {
-        private _key=(_active select 3)+":"+_anim;
-        if (isNil {BRP_transitionWarnings get _key}) then {
-            diag_log format ["Drewski Replay Mod native transition unavailable: %1 -> %2; recorded pose fallback",_active select 3,_anim];
-            BRP_transitionWarnings set [_key,true];
+        if (_target) then {
+            // A stalled clip has no residual to ease: it is not moving, so the
+            // recorded phase resumes it now instead of catching up over 3 s.
+            _o setVariable ["BRP_phaseHandoff",[]];
+        } else {
+            private _key=(_active select 3)+":"+_anim;
+            if (isNil {BRP_transitionWarnings get _key}) then {
+                diag_log format ["Drewski Replay Mod native transition unavailable: %1 -> %2; recorded pose fallback",_active select 3,_anim];
+                BRP_transitionWarnings set [_key,true];
+            };
         };
     };
+    _o setVariable ["BRP_nativeProgress",nil];
     _o setVariable ["BRP_nativeTransition",[]]; false
 };
