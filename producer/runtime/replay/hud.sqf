@@ -41,10 +41,10 @@ BRP_fnc_buildHud = {
     private _g=BRP_gridH; private _gw=BRP_gridW;
     private _bg=_display ctrlCreate ["RscText",100]; _bg ctrlSetBackgroundColor [0.015,0.025,0.032,0.9];
     private _title=_display ctrlCreate ["RscText",101]; _title ctrlSetTextColor [0.7,0.88,0.89,1];
-    private _bar=_display ctrlCreate [if (_interactive) then {"RscXSliderH"} else {"RscProgress"},102];
+    private _bar=_display ctrlCreate [["RscProgress", "RscXSliderH"] select (_interactive),102];
     if (_interactive) then {
         _bar ctrlAddEventHandler ["SliderPosChanged",{if (!(missionNamespace getVariable ["BRP_syncSlider",false])) then {[_this select 1] call BRP_fnc_seek;};}];
-        _bar ctrlAddEventHandler ["MouseZChanged",{[if ((_this select 1)>0) then {0.5} else {2}] call BRP_fnc_zoomTimeline; true}];
+        _bar ctrlAddEventHandler ["MouseZChanged",{[[2, 0.5] select ((_this select 1)>0)] call BRP_fnc_zoomTimeline; true}];
     };
     private _range=_display ctrlCreate ["RscText",105]; _range ctrlSetTextColor [0.5,0.65,0.68,1];
     _bar ctrlSetTooltip "Drag to move through the replay. The mouse wheel zooms the timeline around the playhead.";
@@ -54,7 +54,7 @@ BRP_fnc_buildHud = {
         {
             _x params ["_label","_action"];
             private _rateMenu=_forEachIndex==1;
-            private _button=_display ctrlCreate [if (_rateMenu) then {"RscCombo"} else {"RscButton"},110+_forEachIndex];
+            private _button=_display ctrlCreate [["RscButton", "RscCombo"] select (_rateMenu),110+_forEachIndex];
             _button ctrlSetText _label;
             if (_rateMenu) then {
                 {_button lbAdd _x;} forEach ["Speed 10%","Speed 25%","Speed 50%","Speed 1x","Speed 2x","Speed 4x"];
@@ -115,16 +115,16 @@ BRP_fnc_hudFrame = {
     if (_cursor<(BRP_window select 0) || {_cursor>(BRP_window select 1)}) then {[1] call BRP_fnc_zoomTimeline;};
     private _mode=["Speed","FOV","Acceleration","Look smoothing"] select (BRP_wheelMode-1);
     private _setting=[BRP_speed,BRP_fov,BRP_acceleration,BRP_smoothing] select (BRP_wheelMode-1);
-    private _cameraLabel=if (BRD_on) then {"DIRECTOR  |  "+(if (count BRD_shot>0) then {BRD_shot get "name"} else {"Scouting..."})} else {format ["%1  |  %2 %3",if (BRP_follow>=0) then {"FOLLOW"} else {"FREE CAMERA"},_mode,_setting toFixed 2]};
+    private _cameraLabel=if (BRD_on) then {"DIRECTOR  |  "+(if (count BRD_shot>0) then {BRD_shot get "name"} else {"Scouting..."})} else {format ["%1  |  %2 %3",["FREE CAMERA", "FOLLOW"] select (BRP_follow>=0),_mode,_setting toFixed 2]};
     if (BRS_on) then {_cameraLabel="STUDIO  |  "+BRS_shotName;};
     if (DRC_mode=="vehicle") then {_cameraLabel=DRC_label};
     if (DRC_mode in ["walk","gun"]) then {private _value=[([DRC_gunSpeed,DRC_walkSpeed] select (DRC_mode=="walk")),BRP_fovTarget,BRP_acceleration,BRP_smoothing] select (BRP_wheelMode-1);_cameraLabel=format ["%1  |  Wheel %2: %3 %4",DRC_label,BRP_wheelMode,_mode,_value toFixed 2];if (DRC_mode=="walk") then {_cameraLabel=_cameraLabel+format ["  |  %1 m",DRC_height toFixed 2]}};
     if (DRC_mode=="helmet") then {_cameraLabel=format ["%1  |  FOV %2",DRC_label,BRP_fovTarget toFixed 2]};
-    (_d displayCtrl 101) ctrlSetText format ["Drewski Replay Mod   %1 / %2   |   %3  %4x   |   %5",[_cursor] call BRP_fnc_clock,[BRP_duration] call BRP_fnc_clock,if (BRP_seekTarget>=0) then {if (diag_tickTime<BRP_seekDeadline) then {"PREVIEW"} else {"SEEKING"}} else {if (BRP_loading) then {"LOADING"} else {if (BRP_playing) then {"PLAY"} else {"PAUSED"}}},BRP_rate,_cameraLabel + (missionNamespace getVariable ["DRM_pitchStatus",""])];
+    (_d displayCtrl 101) ctrlSetText format ["Drewski Replay Mod   %1 / %2   |   %3  %4x   |   %5",[_cursor] call BRP_fnc_clock,[BRP_duration] call BRP_fnc_clock,if (BRP_seekTarget>=0) then {["SEEKING", "PREVIEW"] select (diag_tickTime<BRP_seekDeadline)} else {if (BRP_loading) then {"LOADING"} else {["PAUSED", "PLAY"] select (BRP_playing)}},BRP_rate,_cameraLabel + (missionNamespace getVariable ["DRM_pitchStatus",""])];
     (_d displayCtrl 103) ctrlSetText ("F9 bullets | F10 grenades | " + (if (BRD_on || BRS_on) then {"N next shot | B hold or release | M free | H clean | Tab menus"} else {switch DRC_mode do {case "walk":{"WASD walk | Shift run | Q up Z down | C helmet | M free"}; case "helmet":{"C helmet | K shoulder | G gun | J vehicle | M free"}; case "free":{"WASD move | Q Z up down | G gun J vehicle K shoulder C helmet | RMB orbit"}; case "gun":{"WASD Q Z offset | Wheel 1 speed 2 FOV 3 move 4 look | G next | K shoulder | M free"}; default {"WASD Q Z offset | Mouse aim | Wheel lens | J next | G gun K shoulder C helmet | M free"}}}));
     (_d displayCtrl 105) ctrlSetText format ["VISIBLE RANGE   %1  -  %2",[BRP_window select 0] call BRP_fnc_clock,[BRP_window select 1] call BRP_fnc_clock];
     if (BRP_cursor) then {
-        (_d displayCtrl 110) ctrlSetText (if (BRP_playing) then {"Pause (Space)"} else {"Play (Space)"});
+        (_d displayCtrl 110) ctrlSetText (["Play (Space)", "Pause (Space)"] select (BRP_playing));
         
     };
     private _bar=_d displayCtrl 102;
@@ -157,7 +157,7 @@ BRP_fnc_labels = {
             if (isObjectHidden _o && {isNull _visual}) then {continue};
             private _parent=objectParent _o;
             if (_kind==0 && {((crew _o) findIf {(_x getVariable ["BRP_id",-1])>=0})>=0}) then {continue};
-            private _anchor=if (!isNull _visual) then {_visual} else {if (isNull _parent) then {_o} else {_parent}};
+            private _anchor=if (!isNull _visual) then {_visual} else {[_parent, _o] select (isNull _parent)};
             private _d2=(getPosASLVisual _anchor) distanceSqr _origin;
             if (_d2>_radius*_radius) then {continue};
             private _context=BRP_context getOrDefault [_id,[]];
@@ -189,7 +189,7 @@ BRP_fnc_labels = {
         if (isNull _o) then {continue};
         private _visual=_o getVariable ["BRV43_visual",objNull];
         if (!isNull _visual) then {_anchor=_visual} else {if (isObjectHidden _o) then {continue}; _anchor=objectParent _o; if (isNull _anchor) then {_anchor=_o};};
-        private _pos=ASLToAGL ((getPosASLVisual _anchor) vectorAdd [0,0,if (isNull _visual) then {2} else {0.8}]);
+        private _pos=ASLToAGL ((getPosASLVisual _anchor) vectorAdd [0,0,[0.8, 2] select (isNull _visual)]);
         private _screen=worldToScreen _pos;
         if (count _screen!=2) then {continue};
         private _c=BRP_context get _id; if (isNil "_c") then {continue}; private _def=_c select 1;

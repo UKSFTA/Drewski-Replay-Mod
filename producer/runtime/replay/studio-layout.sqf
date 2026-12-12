@@ -1,4 +1,4 @@
-BRP_fnc_toggleLighting={params ["_d"]; [_d,if ((_d getVariable ["BRP_panel",""])=="lighting") then {"players"} else {"lighting"}] call BRP_fnc_panel;
+BRP_fnc_toggleLighting={params ["_d"]; [_d,["lighting", "players"] select ((_d getVariable ["BRP_panel",""])=="lighting")] call BRP_fnc_panel;
 };
 BRP_fnc_compactLighting={
     params ["_d"];

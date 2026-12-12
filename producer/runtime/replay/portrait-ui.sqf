@@ -96,7 +96,8 @@ DRL_fnc_panelFrame={
     private _rows=[];
     {if ([_x] call DRL_fnc_player) then {_rows pushBack [(BRP_context get _x select 1) select 4,_x]}} forEach keys BRP_actors;
     _rows sort true;
-    if !(_rows isEqualTo (_d getVariable ["DRL_rows",[]])) then {
+    private _known = _d getVariable ["DRL_rows",[]];
+    if (_rows isNotEqualTo _known) then {
         private _id=missionNamespace getVariable ["DRL_listSelected",-1];
         private _scroll=if (lbSize _list>0) then {ctrlScrollValues _list} else {DRL_rosterScroll};
         DRL_rosterScroll=_scroll;
@@ -107,12 +108,12 @@ DRL_fnc_panelFrame={
         _list ctrlSetScrollValues _scroll;
         _d setVariable ["DRL_syncList",false];
     };
-    { _x params ["_name","_id"]; _list lbSetText [_forEachIndex,(if (DRL_teams) then {(["[Unlit]  ","[Cyan]  ","[Red]  "] select ([_id] call DRL_fnc_team))} else {if (_id in DRL_pins) then {"[Pinned]  "} else {""}})+_name]; } forEach _rows;
+    { _x params ["_name","_id"]; _list lbSetText [_forEachIndex,(if (DRL_teams) then {(["[Unlit]  ","[Cyan]  ","[Red]  "] select ([_id] call DRL_fnc_team))} else {["", "[Pinned]  "] select (_id in DRL_pins)})+_name]; } forEach _rows;
     (_d displayCtrl 1213) ctrlEnable (lbCurSel _list>=0);
     (_d displayCtrl 1220) ctrlSetText (["Team colors: Off","Team colors: On"] select DRL_teams);
     {(_d displayCtrl _x) ctrlEnable (!DRL_teams)} forEach [1204,1205,1210];
     (_d displayCtrl 1213) ctrlEnable (!DRL_teams && {lbCurSel _list>=0});
     {(_d displayCtrl _x) ctrlEnable (DRL_teams && {lbCurSel _list>=0})} forEach [1221,1222,1223,1224];
-    (_d displayCtrl 1215) ctrlSetText (if (DRL_teams) then {"Pick a player to override the color."} else {"HUD hidden: left-click for next look"});
+    (_d displayCtrl 1215) ctrlSetText (["HUD hidden: left-click for next look", "Pick a player to override the color."] select (DRL_teams));
     (_d displayCtrl 1214) ctrlSetText (if (DRL_teams) then {"BLUFOR / cyan     OPFOR / red"} else {if (DRL_on && {count DRL_rigs==0}) then {"Select or pin a player to light."} else {format ["%1 pinned  /  %2 lit",count DRL_pins,count DRL_rigs]}});
 };
