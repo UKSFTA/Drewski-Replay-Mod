@@ -3,4 +3,4 @@
 // renamed file, or a changed constant. Keep it deterministic. Do not derive it
 // from git or a build timestamp: the release build runs from an export with no
 // .git, so the value must travel with these sources.
-BRP_runtimeRevision = "20261212.12";
+BRP_runtimeRevision = "20261212.13";

@@ -109,7 +109,7 @@ addMissionEventHandler ["HandleDisconnect",{
                 deleteVehicle _unit;
             } else {
                 {if (!isNull _x) then {deleteVehicle _x;};} forEach (units _group);
-                if (count units _group==0) then {deleteGroup _group;};
+                if ((units _group) isEqualTo []) then {deleteGroup _group;};
             };
         };
         // Forget what the session asked for and what it changed: the seek request
@@ -119,7 +119,7 @@ addMissionEventHandler ["HandleDisconnect",{
         setViewDistance BR102_defaultView;
         setObjectViewDistance BR102_defaultObjectView;
         // The mission ends only when no viewer is left, and it states why.
-        if (count allPlayers==0) then {
+        if (allPlayers isEqualTo []) then {
             diag_log format ["Drewski Replay Mod dedicated replay: client %1 left, no viewers remain, ending",_id];
             endMission "END1";
         } else {
