@@ -121,6 +121,11 @@ BRP_fnc_renderActors={call BRV4_fnc_buildingFrame; call BRV4_fnc_renderActorsBas
 call compile preprocessFileLineNumbers "replay\transitions.sqf";
 call compile preprocessFileLineNumbers "replay\animation.sqf";
 call compile preprocessFileLineNumbers "replay\powertrain.sqf";
+// Fidelity sample gate. It is absent unless a probe copy states it, so a normal
+// replay never compiles the recorder and pays none of its cost.
+if (missionNamespace getVariable ["BRP_fidelity",false]) then {
+    call compile preprocessFileLineNumbers "replay\fidelity.sqf";
+};
 call compile preprocessFileLineNumbers "replay\vehicle.sqf";
 call compile preprocessFileLineNumbers "replay\config-effects.sqf";
 call compile preprocessFileLineNumbers "replay\native-explosions.sqf";

@@ -73,7 +73,12 @@ BAR_fnc_lossReason = {params ["_reason","_count"]; BAR_lossReasons set [_reason,
 BAR_fnc_queueRows = {
     private _rows=_this; private _ok=false;
     isNil {
-        if (count BAR_queue + count _rows <= BAR_queueLimit) then {BAR_queue append _rows; _ok=true;}
+        if (count BAR_queue + count _rows <= BAR_queueLimit) then {
+            // The writer holds a batch until the queue has waited BAR_batchAge, measured
+            // from arrival: a row reaches here already older than that after delivery.
+            if (count BAR_queue==0) then {BAR_queueHeadAt=diag_tickTime;};
+            BAR_queue append _rows; _ok=true;
+        }
         else {BAR_dropped=BAR_dropped+count _rows; ["serverQueue",count _rows] call BAR_fnc_lossReason;};
     }; _ok
 };
@@ -84,7 +89,7 @@ call compile preprocessFileLineNumbers "bellum\speech.sqf";
 if (isServer) then {
     call compile preprocessFileLineNumbers "bellum\wire.sqf";
     BAR_startTime = serverTime; publicVariable "BAR_startTime";
-    BAR_queue = []; BAR_dropped = 0; BAR_seq = 0; BAR_seqHigh = 0; BAR_seqLow = 0; BAR_payloadBytes = 0; BAR_running = true;
+    BAR_queue = []; BAR_queueHeadAt = 0; BAR_dropped = 0; BAR_seq = 0; BAR_seqHigh = 0; BAR_seqLow = 0; BAR_payloadBytes = 0; BAR_running = true;
     BAR_ownerRates = createHashMap; BAR_lossReasons=createHashMap;
     call compile preprocessFileLineNumbers "bellum\state-admission.sqf";
     call compile preprocessFileLineNumbers "bellum\native-log.sqf";
@@ -104,18 +109,17 @@ if (isServer) then {
                 [[(_rows select 0) select 1,(_rows select 0) select 2,(_rows select 0) select 3]] call BAR_fnc_commitLogged;
             };
             private _wireRows=[]; private _fixed=BAR_wireNative;
-            if (_batch && {_fixed} && {_rows findIf {(_x select 0) != "rm"} < 0}) then {
-                _wireRows = _rows;
-            } else {
-                {
-                    private _wire=if ((_x select 0)=="rs") then {[_x,_number+":"+(_forEachIndex toFixed 0)] call BAR_fnc_wireRow} else {_x};
-                    if (!BAR_nativeEnabled && {(_x select 0)=="s"} && {count _x>110} && {(_x select 10) in [-1,-2]}) then {
-                        _wire=_x call BAR_fnc_wireShot;
-                    };
-                    _wireRows pushBack _wire;
-                    if (!((_wire select 0) in ["rm","rs","ra","rr"])) then {_fixed=false;};
-                } forEach _rows;
-            };
+            // Every motion row passes through the delta encoder: an all-rm batch used to skip it,
+            // which left the wire carrying full rows at 145 bytes where a delta costs about 46.
+            {
+                private _wire=if ((_x select 0) in ["rs","rm"]) then {[_x,_number+":"+(_forEachIndex toFixed 0)] call BAR_fnc_wireRow} else {_x};
+                if (!BAR_nativeEnabled && {(_x select 0)=="s"} && {count _x>110} && {(_x select 10) in [-1,-2]}) then {
+                    _wire=_x call BAR_fnc_wireShot;
+                };
+                _wireRows pushBack _wire;
+                // A delta row is integers like a motion row, so the native serializer carries it.
+                if (!((_wire select 0) in ["rm","rd","rs","ra","rr"])) then {_fixed=false;};
+            } forEach _rows;
             private _body="";
             if (_fixed) then {
                 // One native serializer invocation for the whole integer packet.
@@ -125,13 +129,18 @@ if (isServer) then {
                 _body=if (_batch) then {"[""batch"",["+(_encoded joinString ",")+"]]"} else {_encoded select 0};
             };
             private _s = "["+_number+","+_body+"]";
-            if (count _s > (if (BAR_nativeEnabled) then {64000} else {850})) then {
+            if (count _s > (if (BAR_nativeEnabled) then {64000} else {BAR_lineCap})) then {
                 call BAR_fnc_wireReset;
                 if (BAR_nativeEnabled) then {
                     // Never partially accept a batch and retry its already-written prefix.
                     _success=false;BAR_nativeFault=true;["nativeOversize",1,[count _s]] call BAR_fnc_deliveryNote;
                     if (!BAR_nativeFromWriter) then {_rows call BAR_fnc_queueRows;};
-                } else {if (count _rows > 1) then {{if !(_x call BAR_fnc_emit) then {_success=false;};} forEach _rows;}
+                } else {if (count _rows > 1) then {
+                    // Halve instead of falling back to single rows: a split packet is the only
+                    // place line density can collapse, and halves keep the frames dense.
+                    private _half = round ((count _rows)/2);
+                    {if !(["batch",_x] call BAR_fnc_emit) then {_success=false;};} forEach [_rows select [0,_half],_rows select [_half]];
+                }
                 else {BAR_dropped=BAR_dropped+1; ["oversize",1] call BAR_fnc_lossReason;};
                 };
             }

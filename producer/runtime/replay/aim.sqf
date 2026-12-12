@@ -4,6 +4,7 @@ BRP_fnc_aimPose={
     if (_o getVariable ["BRP_driverAimDisabled",false] || {_o getVariable ["BRP_dead",false]}) exitWith {};
     // Recorded gaze can diverge in pitch alone and remains valid with the weapon stowed.
     if (!(_o getVariable ["BR105_active",false]) && {vectorMagnitude _eye>0.5}) then {
+        _o setVariable ["BRP_eyeDirection",_eye];
         _o lookAt (ASLToAGL ((eyePos _o) vectorAdd ((vectorNormalized _eye) vectorMultiply 2)));
         _o setVariable ["BRP_headOverride",true];
     } else {

@@ -46,7 +46,7 @@ BAR_fnc_wireRow = {
     params ["_r","_token"];
     private _tag = _r select 0;
     private _out = _r;
-    if (_tag == "rm" && {!BAR_wireNative}) then {
+    if (_tag == "rm") then {
         private _id = _r select 2;
         private _old = BAR_wireMotion getOrDefault [_id,[]];
         private _fullAt = _r select 1;
@@ -54,16 +54,20 @@ BAR_fnc_wireRow = {
         private _safe = ({abs _x>8000000} count (_r select [3])) == 0;
         if (_safe && {count _old>0} && {count (_old select 0)==count _r} && {(_r select 1)>=((_old select 0) select 1)} && {(_r select 1)-(_old select 2)<5000}) then {
             private _prev = _old select 0;
-            private _lo = 0; private _hi = 0; private _diff = [];
+            private _lo = 0; private _hi = 0; private _diff = []; private _wide = false;
             for "_i" from 3 to (count _r-1) do {
                 if ((_r select _i)!=(_prev select _i)) then {
                     private _bit = _i-3;
                     if (_bit<14) then {_lo=_lo+2^_bit;} else {_hi=_hi+2^(_bit-14);};
-                    _diff pushBack ((_r select _i)-(_prev select _i));
+                    // A difference outside the ranged proof keeps the row absolute, so the
+                    // serializer never meets an integer the startup probe did not cover.
+                    private _step = (_r select _i)-(_prev select _i);
+                    if (abs _step>8000000) then {_wide=true;};
+                    _diff pushBack _step;
                 };
             };
             private _delta = ["rd",_r select 1,_id,_old select 1,_lo,_hi]+_diff;
-            if (count str _delta < count str _r) then {_out=_delta; _fullAt=_old select 2;};
+            if (!_wide && {count str _delta < count str _r}) then {_out=_delta; _fullAt=_old select 2;};
         };
         if (count BAR_wireMotion>16384) then {BAR_wireMotion=createHashMap;};
         if (_safe) then {BAR_wireMotion set [_id,[+_r,_token,_fullAt]];} else {BAR_wireMotion deleteAt _id;};

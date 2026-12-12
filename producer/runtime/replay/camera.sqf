@@ -9,7 +9,7 @@ BRP_fnc_wheel = {
     params ["_amount"];
     if (DRC_mode=="gun" && {BRP_wheelMode==1}) exitWith {DRC_gunSpeed=(DRC_gunSpeed*exp (_amount*0.12)) max 0.03 min 4};
     if (DRC_mode=="walk" && {BRP_wheelMode==1}) exitWith {DRC_walkSpeed=(DRC_walkSpeed*exp (_amount*0.12)) max 0.30 min 6.3};
-    if (DRC_mode=="vehicle") exitWith {BRP_fovTarget=(BRP_fovTarget*exp (-_amount*0.08)) max 0.125 min 1.4};
+    if (DRC_mode in ["vehicle","helmet"]) exitWith {BRP_fovTarget=(BRP_fovTarget*exp (-_amount*0.08)) max 0.125 min 1.4};
     switch BRP_wheelMode do {
         case 1: {BRP_speed=(BRP_speed*exp (_amount*0.12)) max 0.1 min 500;};
         case 2: {BRP_fovTarget=(BRP_fovTarget-_amount*0.025) max 0.125 min 1.4;};
@@ -35,14 +35,20 @@ BRP_fnc_keyDown = {
     if (BRP_cursor && {_key==57} && {ctrlType (focusedCtrl _display)==1}) exitWith {false};
     if (BRP_cursor && {ctrlType (focusedCtrl _display) in [4,5]} && {_key in [28,57,200,208,203,205,201,209,199,207]}) exitWith {false};
     private _repeat=BRP_keys getOrDefault [_key,false]; BRP_keys set [_key,true];
-    if (_key in [34,36,37]) exitWith {
+    if (_key in [34,36,37,46]) exitWith {
         if (!_repeat) then {
-            private _ok=[["gun","vehicle","walk"] select ([34,36,37] find _key)] call DRC_fnc_mode;
+            private _ok=[["gun","vehicle","walk","helmet"] select ([34,36,37,46] find _key)] call DRC_fnc_mode;
+            diag_log format ["DRCCAM|switch|key=%1|mode=%2|ok=%3|msg=%4",_key,DRC_mode,_ok,BRP_navMessage];
             if (_ok && {BRP_cursor}) then {closeDialog 0; BRP_keys set [_key,true]};
         }; true
     };
     if (!_repeat) then {
-        if (!BRP_cursor && {BRP_follow>=0} && {_key in [17,30,31,32,16,44]}) then {BRP_follow=-1; BRP_followLast=[];};
+        // Following is sticky. A movement key offsets the camera around the
+        // subject; only F on the same subject, another subject, or the free
+        // camera ends it.
+        if (!BRP_cursor && {BRP_follow>=0} && {_key in [17,30,31,32,16,44]}) then {
+            diag_log format ["DRCCAM|follow|key=%1|id=%2|pos=%3",_key,BRP_follow,BRP_camPos];
+        };
         switch _key do {
             case 67: {BRP_bulletLines=!BRP_bulletLines;hintSilent format ["Bullet highlights %1",["off","on"] select BRP_bulletLines];};
             case 68: {BRP_arcLines=!BRP_arcLines;hintSilent format ["Grenade arcs %1",["off","on"] select BRP_arcLines];};
@@ -63,14 +69,14 @@ BRP_fnc_keyDown = {
             case 205: {[(call BRP_fnc_cursorTime)+15000] call BRP_fnc_seek;};
         };
     };
-    _key in [67,68,19,47,50,35,15,57,2,3,4,5,33,203,205,17,30,31,32,16,44,42]
+    _key in [67,68,19,47,50,35,15,57,2,3,4,5,33,46,203,205,17,30,31,32,16,44,42]
 };
 BRP_fnc_keyUp = {params ["_display","_key"]; BRP_keys deleteAt _key; false};
 (findDisplay 46) displayAddEventHandler ["KeyDown",{_this call BRP_fnc_keyDown}];
 (findDisplay 46) displayAddEventHandler ["KeyUp",{_this call BRP_fnc_keyUp}];
 (findDisplay 46) displayAddEventHandler ["MouseMoving",{
     if (!BRP_cursor && {!BRS_on} && {!BRD_on} && {isGameFocused}) then {
-        if (DRC_mode in ["gun","vehicle"]) exitWith {
+        if (DRC_mode in ["gun","vehicle","helmet"]) exitWith {
             DRC_panTarget=(DRC_panTarget+(_this select 1)*0.45) mod 360;
             DRC_tiltTarget=(DRC_tiltTarget-(_this select 2)*0.45*([1,-1] select reversedMouseY)) max -88 min 88;
         };
@@ -91,6 +97,7 @@ BRP_fnc_cameraFrame = {
     params ["_dt"];
     if (DRC_mode!="walk" && {!isNull DRC_boots}) then {call DRC_fnc_releaseBoots};
     if (DRC_mode=="walk") exitWith {[_dt] call DRC_fnc_walkFrame};
+    if (DRC_mode=="helmet") exitWith {[_dt] call DRC_fnc_helmetFrame};
     if (DRC_mode in ["gun","vehicle"]) exitWith {[_dt] call DRC_fnc_mountFrame};
     private _ease=if (BRP_smoothing<=0) then {1} else {1-exp (-_dt/BRP_smoothing)};
     private _yawDelta=((BRP_yawTarget-BRP_yaw+540) mod 360)-180;
