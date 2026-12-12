@@ -552,6 +552,10 @@ function settingOf(pair) {
 // ships them. Every other runtime file stays as the archive holds it, because the
 // page layout of an older export is read only by the runtime of its own day.
 const SHIPPED = ['warmup.sqf', 'powertrain.sqf'];
+// A fidelity run needs the two files the sampler lives in. The archived replay
+// was exported before them, so the run ships both from this checkout; the gate
+// stays off in every other run.
+const FIDELITY = ['bootstrap.sqf', 'fidelity.sqf'];
 
 function shippedRuntime() {
     const root = path.join(REPO, 'producer/runtime/replay');
@@ -622,16 +626,22 @@ function runtimePlan(policy, archive, checkout) {
     };
 }
 
-function probeCopy(input, destination, probeSource, settings, ship) {
+function probeCopy(input, destination, probeSource, settings, ship, fidelity) {
     const entries = openPbo(input);
     const named = entries.find(entry => entry.name.toLowerCase() === 'init.sqf');
     if (named === undefined) throw new Absent('the replay holds no init.sqf, so it is not an exported replay mission');
     const probe = fs.readFileSync(probeSource);
     const shipped = shippedRuntime();
     shipped.set(PROBE_FILE.toLowerCase(), probeSource);
+    if (fidelity) {
+        for (const name of FIDELITY) {
+            shipped.set(('replay\\' + name).toLowerCase(), path.join(REPO, 'producer/runtime/replay', name));
+        }
+    }
     const written = [];
     let changed = 0;
     let refreshed = 0;
+    let added = 0;
     for (const entry of entries) {
         const data = unpack(entry);
         const key = entry.name.toLowerCase();
@@ -648,12 +658,14 @@ function probeCopy(input, destination, probeSource, settings, ship) {
             written.push(member(entry.name, data));
         }
     }
-    if (!written.some(entry => entry.name.toLowerCase() === PROBE_FILE.toLowerCase())) {
-        changed += 1;
-        written.push(member(PROBE_FILE, probe));
+    for (const [key, source] of shipped) {
+        if (written.some(entry => entry.name.toLowerCase() === key)) continue;
+        if (key === PROBE_FILE.toLowerCase()) changed += 1;
+        else added += 1;
+        written.push(member(key, fs.readFileSync(source)));
     }
     savePbo(destination, written);
-    return { members: entries.length, injected: changed, refreshed, shipped: shipped.size };
+    return { members: entries.length, injected: changed, refreshed, added, shipped: shipped.size };
 }
 
 function worldOf(input, entries) {
@@ -803,7 +815,7 @@ function capture(paths, name) {
 function parseArguments(argv) {
     const options = {
         replay: '', keep: false, capture: false, fallback: 'strict', sound: false,
-        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto'
+        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto', fidelity: false
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -816,6 +828,9 @@ function parseArguments(argv) {
         // a run's numbers compare with the ones already recorded.
         else if (argument === '--sound') options.sound = true;
         else if (argument === '--allow-fallback') options.fallback = 'allow';
+        // The fidelity gate is off in every other run: a normal replay carries no
+        // FID line at all, and the sampler file is not compiled.
+        else if (argument === '--fidelity') options.fidelity = true;
         else if (argument === '--timeout') {
             options.timeout = Number(rest[index += 1]);
             options.stated = true;
@@ -854,6 +869,9 @@ function main(argv) {
     if (options.replay === '') {
         console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>] [--set NAME=VALUE]...');
         return 2;
+    }
+    if (options.fidelity && !options.settings.some(setting => setting.name === 'BRP_fidelity')) {
+        options.settings.push({ name: 'BRP_fidelity', value: 'true' });
     }
     const input = path.resolve(options.replay);
     if (!fs.existsSync(input)) {
@@ -932,7 +950,7 @@ function main(argv) {
         const mission = path.join(area, name + '.pbo');
         const plan = runtimePlan(options.runtime, archiveRevision(entries), checkoutRevision());
         const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'),
-            options.settings, plan.ship);
+            options.settings, plan.ship, options.fidelity);
 
         bound = options.stated ? options.timeout : minimum;
 
@@ -952,7 +970,8 @@ function main(argv) {
             + LOAD_ALLOWANCE + ' s load + ' + RUN_SLACK + ' s slack)'));
         console.log('  copy     ' + mission);
         console.log('  inject   BRP_probe = true and the probe call in init.sqf, replay\\probe.sqf added ('
-            + copy.members + ' members repacked, ' + copy.injected + ' changed)');
+            + copy.members + ' members repacked, ' + copy.injected + ' changed'
+            + (copy.added === 0 ? '' : ', ' + copy.added + ' added') + ')');
         for (const setting of options.settings) {
             console.log('  set      ' + setting.name + ' = ' + setting.value);
         }
@@ -1040,8 +1059,25 @@ function main(argv) {
 
         const record = report === null ? parseLines([]) : parseReport(fs.readFileSync(report, 'utf8'));
         const result = judge(record, { fallback: options.fallback, runtime: plan.text });
+        let lines = '';
+        if (options.fidelity && report !== null) {
+            // The diff weighs the report's FID lines against the recording the
+            // run played, and its rows join the verdict, so a mismatch fails the
+            // run rather than being a number a person has to interpret.
+            const fidelity = require('./fidelity-diff.cjs');
+            const summary = fidelity.compare(fidelity.readRecording(input),
+                fidelity.parseFidLines(fs.readFileSync(report, 'utf8')));
+            lines = fidelity.text(summary);
+            for (const row of fidelity.verdictRows(summary)) result.rows.push(row);
+            result.pass = result.rows.every(row => row.ok);
+            result.code = result.pass ? 0 : 4;
+        }
         console.log('');
         console.log(table(result));
+        if (lines !== '') {
+            console.log('');
+            console.log(lines);
+        }
         if (shots.length !== 0) console.log('  captures ' + shots.join(' '));
 
         const stopped = stopClient(child);
