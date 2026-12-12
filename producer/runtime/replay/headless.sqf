@@ -73,6 +73,10 @@ BRD_subject=-1; BRP_selected = -1; BRP_follow = -1;
 // Lighting and tracer switches the shared files read. Nothing is lit and
 // nothing is drawn, so the values state "off" rather than a default.
 BRP_bulletLines=false; BRP_lightDate=[]; BRP_lightOverride=false;
+// The weather override is the viewer's own weather choice, stated in the
+// skipped lighting.sqf. The shared environment path reads it every apply, so
+// the empty list is restated here: an undefined read aborts the apply.
+BR91_weatherOverride=[];
 // BRP_bakeGroups is not restated: the export writes it into the mission's
 // init.sqf before this file runs, and a guessed count would read the wrong
 // moves page. The static check reads only the runtime, so it does not weigh it.
