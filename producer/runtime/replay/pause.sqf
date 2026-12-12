@@ -37,6 +37,15 @@ BRP_fnc_pauseShiftExpiry={
     BRP_lsActive=BRP_lsActive apply {_x+_span};
 };
 
+// The paused badge is stated where the pause is decided, so a run without a
+// display still defines it and the call is closed rather than undefined.
+BRP_fnc_pausedState = {
+    private _overlay=uiNamespace getVariable ["BRP_overlay",displayNull];
+    if (isNull _overlay) exitWith {};
+    private _badge=_overlay displayCtrl 121;
+    if (isNull _badge) exitWith {};
+    _badge ctrlShow (!BRP_playing && {!BRP_cursor});
+};
 BRP_fnc_pause={
     // false pauses, true resumes. The status text goes up before any freeze so
     // it is on screen when frames stop.

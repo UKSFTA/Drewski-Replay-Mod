@@ -57,6 +57,7 @@ BRP_origin = [BRP_manifest select 7] call BRP_fnc_worldPosition;
 
 // State pair for every variable the shared machinery reads. It is the same set
 // the viewer bootstrap states, minus the camera, HUD and selection fields.
+BRD_on=false; BRS_on=false; BRS_actor=-1; BRS_partner=-1;
 BRP_time = 0; BRP_rates=[0.1,0.25,0.5,1,2,4]; BRP_rate = 1; BRP_timeRemainder=0;
 BRP_playing = false; BRP_loading = true; BRP_running = true;
 BRP_hud = false; BRP_cursor = false; BRP_selected = -1; BRP_follow = -1;
@@ -104,6 +105,7 @@ call compile preprocessFileLineNumbers "replay\dust.sqf";
 call compile preprocessFileLineNumbers "replay\pause.sqf";
 call compile preprocessFileLineNumbers "replay\seek-state.sqf";
 call compile preprocessFileLineNumbers "replay\player.sqf";
+call compile preprocessFileLineNumbers "replay\view-range.sqf";
 call compile preprocessFileLineNumbers "replay\stance-time.sqf";
 call compile preprocessFileLineNumbers "replay\layer116.sqf";
 call compile preprocessFileLineNumbers "replay\turret-pose.sqf";
@@ -118,13 +120,16 @@ call compile preprocessFileLineNumbers "replay\warmup.sqf";
 // studio-layout.sqf    camera rigs and lighting placement, drawn only.
 // highlights.sqf, lighting.sqf  Draw3D marks and UI date fields.
 // audio.sqf, speech.sqf, whizz.sqf  an audio device, and none is present.
-// view-range.sqf, team-lights.sqf, lamp-*.sqf  rendering distance and lights.
+// team-lights.sqf, lamp-*.sqf  placed lights, and nothing is lit.
+// view-range.sqf is compiled: it also builds the near-actor list effects read.
 // The names shared code calls are stubbed, so a skipped path stays closed
 // instead of raising an undefined-variable error mid-run.
 BRP_fnc_speechStop={};
 BRP_fnc_speech={};
 BRP_fnc_engineAudioFrame={};
 BRP_fnc_stopEngineAudio={};
+BRP_fnc_whizzFrame={};
+BRP_fnc_clearWhizz={};
 
 if (missionNamespace getVariable ["BRP_fidelity",false]) then {
     call compile preprocessFileLineNumbers "replay\fidelity.sqf";
