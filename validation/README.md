@@ -12,6 +12,7 @@ Run commands from the source root. Use a disposable mission and destination fold
 | CLI parity | `node producer/tests/cli.cjs` | Equal hashes, exit codes 0, 2, 3 and 4, and the locator cases pass |
 | Game data folder | `node producer/tests/game-data.cjs` | Upper-case and lower-case `addons` folders resolve |
 | Tracking label text | `node producer/tests/hud-label.cjs` | The label renders the same text for every state and is joined once |
+| Mission addOns shapes | `node producer/tests/portable-mission.cjs` | The shipped template names only addons that exist, and a recorded or classic archive rewrites to the same addon list |
 | Packer parity | `node scripts/tests/mission-files.cjs` | The recorded PBO SHA-256 and member order match on both hosts |
 | Recorder installer on Linux | `pwsh -File recorder/tests/Test-Install-Linux.ps1` | Preview list, payload bytes, case-fold refusal and path checks pass |
 | Linux round trip | `pwsh -File validation/Test-LinuxRoundTrip.ps1 -ServerDirectory "<server>" -GameDirectory "<client>"` | Records one round on a headless server, converts the log and validates the replay PBO; `-TimeoutSeconds` and `-KeepArtifacts` control time and cleanup |

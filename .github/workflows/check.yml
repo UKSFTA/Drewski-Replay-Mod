@@ -115,6 +115,8 @@ jobs:
         run: node producer/tests/game-data.cjs
       - name: Tracking label text
         run: node producer/tests/hud-label.cjs
+      - name: Mission addOns shapes
+        run: node producer/tests/portable-mission.cjs
   packer:
     runs-on: ${{ matrix.os }}
     strategy:
