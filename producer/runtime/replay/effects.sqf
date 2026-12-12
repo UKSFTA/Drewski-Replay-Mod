@@ -271,7 +271,9 @@ BRP_fnc_effectFrame={
                     if (isNull _o) then {
                         private _model=getText (configFile >> "CfgAmmo" >> (_r select 5) >> "model");
                         // Invisible projectiles have no visible model.
-                        if (_model!="" && {toLower _model find ".p3d"<0}) then {_model=_model+".p3d";};
+                        // One format call builds the full name once; no string
+                        // grows by concatenation inside this per-frame loop.
+                        if (_model!="" && {toLower _model find ".p3d"<0}) then {_model=format ["%1.p3d",_model];};
                         if (_model!="") then {_o=createSimpleObject [_model,_pos,true]; BRP_fxObjects set [_key,_o];};
                     };
                     if (!isNull _o) then {_o setPosWorld _pos; _visible set [_key,true];};

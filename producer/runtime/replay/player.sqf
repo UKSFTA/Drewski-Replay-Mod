@@ -181,7 +181,6 @@ BRP_fnc_readChunk = {
         private _g=floor (_index/16); [_g] call BR117_fnc_loadMoves;
         {if(abs(_x-_g)>1) then {BR117_pages deleteAt _x;};} forEach keys BR117_pages;
     };
-    private _readStart=diag_tickTime; private _cacheHits=0; private _parsedBytes=0;
     if (isNil "BRP_statePages") then {BRP_statePages=createHashMap;BRP_statePageBytes=0;};
     private _packet=parseSimpleArray ([format ["chunks\%1.sqf",_index]] call BR116_fnc_readPage);
         _packet=[_packet,false] call DRM362_fnc_expandTracks;
