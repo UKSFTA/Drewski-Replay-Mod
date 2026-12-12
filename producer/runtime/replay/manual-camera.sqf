@@ -1,6 +1,7 @@
 // Local sound emitter. Let Arma execute the soldier animation sound edges so boots,
 // materials, and layered SoundSets come from the viewer's loaded game config.
 DRC_boots=objNull;
+DRC_bootGroup=grpNull;
 DRC_bootClip="";
 DRC_contactPhase=0;
 DRC_gaits=["AmovPercMwlkSrasWrflDf","AmovPercMrunSrasWrflDf","AmovPercMevaSrasWrflDf","AmovPknlMrunSrasWrflDf"] apply {
@@ -12,7 +13,8 @@ DRC_gaits=["AmovPercMwlkSrasWrflDf","AmovPercMrunSrasWrflDf","AmovPercMevaSrasWr
 };
 DRC_fnc_releaseBoots={
     if (!isNull DRC_boots) then {deleteVehicle DRC_boots};
-    DRC_boots=objNull; DRC_bootClip=""; DRC_contactPhase=0;
+    if (!isNull DRC_bootGroup) then {deleteGroup DRC_bootGroup};
+    DRC_boots=objNull; DRC_bootGroup=grpNull; DRC_bootClip=""; DRC_contactPhase=0;
 };
 DRC_fnc_footfalls={
     params ["_distance","_pace","_dt"];
@@ -20,11 +22,22 @@ DRC_fnc_footfalls={
         if (DRC_bootClip!="") then {DRC_boots enableSimulation false;DRC_bootClip=""};
     };
     if (isNull DRC_boots) then {
-        DRC_boots="B_Soldier_F" createVehicleLocal (ASLToATL DRC_feet);
+        // createVehicle* builds scenery. A man needs createUnit, with a group of
+        // his own because createUnit takes one; the group goes when he does.
+        private _spawn=ASLToATL DRC_feet;
+        private _route="createVehicleLocal";
+        DRC_boots="B_Soldier_F" createVehicleLocal _spawn;
+        if (isNull DRC_boots) then {
+            _route="createUnit";
+            DRC_bootGroup=createGroup west;
+            DRC_boots=DRC_bootGroup createUnit ["B_Soldier_F",_spawn,[],0,"NONE"];
+        };
+        if (isNull DRC_boots) exitWith {diag_log "DRCCAM|boots|route=none|result=null"};
         DRC_boots hideObject true;
         DRC_boots allowDamage false;
         DRC_boots disableAI "ALL";
         DRC_boots enableAI "ANIM";
+        diag_log format ["DRCCAM|boots|route=%1|class=%2|result=%3|pos=%4",_route,typeOf DRC_boots,DRC_boots,getPosATL DRC_boots];
     };
     private _rates=DRC_gaits apply {_x select 2};
     private _rate=if (_pace<1.65) then {(_rates select 0)*_pace/1.65} else {
@@ -212,6 +225,31 @@ DRC_fnc_walkFrame={
     private _roll=_a*(32*sin _s+9*sin (2.71*_s));
     [_next vectorAdd [0,0,DRC_height] vectorAdd _sway,_dir,(_up vectorMultiply cos _roll) vectorAdd (_right vectorMultiply sin _roll),_dt] call DRC_fnc_view;
 };
+// First person from a recorded player. The anchor is the subject's eyes and the
+// aim authority is the eye direction the recording carries: no live AI look, no
+// added bob or sway, because the recorded head motion is the motion.
+DRC_fnc_helmetFrame={
+    params ["_dt"];
+    if (BRP_loading || {BRP_seekTarget>=0}) exitWith {};
+    private _o=BRP_actors getOrDefault [DRC_subject,objNull];
+    if (isNull _o || {_o getVariable ["BRP_dead",false]}) exitWith {
+        if (!DRC_mountWaiting) then {BRP_navMessage="This player is not available. M releases the camera."};
+        DRC_mountWaiting=true;
+    };
+    DRC_mountWaiting=false;
+    private _view=_o getVariable ["BRP_eyeDirection",[0,0,0]];
+    if (vectorMagnitude _view<0.1) then {_view=eyeDirection _o;};
+    if (vectorMagnitude _view<0.1) exitWith {};
+    _view=vectorNormalized _view;
+    private _look=if (BRP_smoothing<=0) then {1} else {1-exp (-_dt/BRP_smoothing)};
+    DRC_pan=(DRC_pan+(((DRC_panTarget-DRC_pan+540) mod 360)-180)*_look+360) mod 360;
+    DRC_tilt=DRC_tilt+(DRC_tiltTarget-DRC_tilt)*_look;
+    private _yaw=((_view select 0) atan2 (_view select 1))+DRC_pan;
+    private _pitch=((asin ((_view select 2) max -1 min 1))+DRC_tilt) max -89 min 89;
+    private _dir=[sin _yaw*cos _pitch,cos _yaw*cos _pitch,sin _pitch];
+    private _right=[cos _yaw,-sin _yaw,0];
+    [_o modelToWorldVisualWorld (_o selectionPosition "eye"),_dir,_right vectorCrossProduct _dir,_dt] call DRC_fnc_view;
+};
 DRC_fnc_mode={
     params ["_mode"];
     if ((BRP_loading && {!BRP_streaming}) || {BRP_seekTarget>=0}) exitWith {BRP_navMessage="Wait for the seek to finish."; false};
@@ -228,7 +266,24 @@ DRC_fnc_mode={
         };
         DRC_feet=[_start select 0,_start select 1,[_start,_z+0.6,(getTerrainHeightASL _start)-2] call DRC_fnc_floor];
         DRC_walkVelocity=[0,0,0]; DRC_step=0; DRC_contactPhase=0; DRC_mode="walk"; DRC_label="Shoulder camera";
+        diag_log format ["DRCCAM|shoulder|id=%1|feet=%2|height=%3",_id,DRC_feet,DRC_height];
         BRP_navMessage="Shoulder camera. WASD walks. Q rises. Z sinks. Shift runs. Keys 1 to 4 choose the wheel control."; true
+    };
+    if (_mode=="helmet") exitWith {
+        if (isNull _o || {!(_o isKindOf "CAManBase")}) exitWith {
+            BRP_navMessage="Select a player to ride the helmet camera.";
+            if (BRP_hud && {!BRP_cursor}) then {hintSilent BRP_navMessage}; false
+        };
+        call BRP_fnc_freeCamera;
+        DRC_mode="helmet"; DRC_subject=_id; DRC_slot=0; DRC_host=objNull; DRC_mountWaiting=false;
+        DRC_trim=[0,0,0]; DRC_trimVelocity=[0,0,0]; DRC_panTarget=0; DRC_tiltTarget=0; DRC_pan=0; DRC_tilt=0;
+        DRC_label="Helmet camera";
+        // The recording carries no field of view: it is a player profile setting.
+        // 0.75 is this viewer's own default and Arma's normal first person view,
+        // so the mode adds no number of its own.
+        BRP_fovTarget=0.75;
+        diag_log format ["DRCCAM|helmet|id=%1|actor=%2|eye=%3",_id,_o,(_o getVariable ["BRP_eyeDirection",[0,0,0]])];
+        BRP_navMessage="Helmet camera at the recorded player's eyes. Mouse looks from the recorded gaze. K shoulder. M free."; true
     };
     private _host=[_mode,_o] call DRC_fnc_host;
     if (([_mode,_host] call DRC_fnc_basis) isEqualTo []) exitWith {

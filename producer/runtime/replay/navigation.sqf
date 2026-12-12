@@ -27,7 +27,7 @@ BRP_fnc_controlGuide={
         ["Click a label / F","Select a player. Press F to follow the selected player."],
         ["Players list","Double-click a player to follow. Jump moves once. Back restores the view."],
         ["G / J","Cycle gun or vehicle mounts. WASD and Q or Z adjust the offset."],
-        ["K / M","K selects the shoulder camera. M returns to the free camera."],
+        ["K / C","K selects the shoulder camera, C the helmet camera. M returns to the free camera."],
         ["1 / 2 then wheel","Press 1 or 2, then turn the wheel to adjust speed or field of view."],
         ["3 / 4 then wheel","Press 3 or 4, then turn the wheel to adjust movement or look smoothing."],
         ["Vehicle mount","The wheel always adjusts the field of view."],
