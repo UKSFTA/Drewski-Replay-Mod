@@ -624,6 +624,51 @@ BRP_fnc_environment = {
     BRP_environmentPending=+_v; BR91_recordedWeather=+_v;
     if (!BRP_loading) then {[false] call BRP_fnc_applyEnvironment;};
 };
+// Another system in the mission can replace a value this replay applied. Its
+// own weather cycle calls setWind on a timer, and the replacement then holds
+// for the rest of the replay because the recorded vector has not changed.
+// Keep the applied target for each weather value and reassert a value only
+// when the engine no longer holds it. One comparison a second is enough:
+// weather moves slower than that, and a per-frame force would trade a wrong
+// value for a stutter.
+BRP_envTarget=createHashMap;
+BRP_envSettle=createHashMap;
+// The engine reports wind through its own model: a forced vector comes back
+// scaled and shifted by gusts. Wind is compared against the reading taken
+// after the apply, never against the vector handed to setWind, or the
+// watchdog would fight the model instead of another system's override.
+BRP_envBase=createHashMap;
+BRP_envDue=0;
+BRP_envLogDue=0;
+BRP_envLogCount=0;
+BRP_envLogName=""; BRP_envLogApplied=""; BRP_envLogEngine="";
+BRP_envExplained=false;
+BRP_envTolerance=0.01;
+BRP_envWindTolerance=0.5;
+// The tick time the recorded wind last changed. The engine's weather update
+// takes a few seconds to report a new vector, and until it does it reports the
+// previous recording. That lag is the engine catching up, not another system.
+BRP_envWindChanged=0;
+BRP_fnc_envText={
+    params ["_value"];
+    if (_value isEqualType []) then {
+        format ["%1,%2",[_value select 0] call BRP_fnc_envText,[_value select 1] call BRP_fnc_envText]
+    } else {
+        if (abs _value<0.0005) then {"0"} else {str (round (_value*1000)/1000)}
+    };
+};
+BRP_fnc_envApplied={
+    params ["_name","_value","_transition"];
+    BRP_envTarget set [_name,_value];
+    // A setter eases toward its target over the stated transition. Do not
+    // compare that value until the ease has finished.
+    BRP_envSettle set [_name,if (_name=="wind") then {diag_tickTime+3} else {diag_tickTime+(_transition max 0)+1}];
+    // The wind reading lags the apply, so take a fresh base at the next pass.
+    if (_name=="wind") then {
+        BRP_envBase deleteAt _name;
+        BRP_envWindChanged=diag_tickTime;
+    };
+};
 BRP_fnc_applyEnvironment = {
     params [["_snap",false]];
     private _v=BRP_environmentPending;
@@ -644,6 +689,7 @@ BRP_fnc_applyEnvironment = {
     if (_snap || {(_v select 2)!=(missionNamespace getVariable ["BRP_overcast",-1])}) then {
         _seconds setOvercast ((_v select 2)/1000);
         BRP_overcast=_v select 2;
+        ["overcast",(_v select 2)/1000,_seconds] call BRP_fnc_envApplied;
     };
     // A force is allowed only once after an explicit seek/initial load.
     if (_snap) then {forceWeatherChange; diag_log format ["Drewski Replay Mod weather snap t=%1",BRP_time];};
@@ -653,9 +699,96 @@ BRP_fnc_applyEnvironment = {
         private _wind = _v select 5; setWind [_wind select 0,_wind select 1,true];
         _seconds setWaves ((_v select 6)/1000); _seconds setLightnings ((_v select 7)/1000);
         BRP_weather=+_weather;
+        ["fog",(if ((_v select 3) isEqualType []) then {+(_v select 3)} else {[_v select 3]}),_seconds] call BRP_fnc_envApplied;
+        ["rain",(_v select 4)/1000,_seconds] call BRP_fnc_envApplied;
+        ["wind",[_wind select 0,_wind select 1],0] call BRP_fnc_envApplied;
+        ["waves",(_v select 6)/1000,_seconds] call BRP_fnc_envApplied;
+        ["lightnings",(_v select 7)/1000,_seconds] call BRP_fnc_envApplied;
+    };
+};
+BRP_fnc_environmentFrame = {
+    if (BRP_loading || {diag_tickTime<BRP_envDue} || {count BRP_envTarget==0}) exitWith {};
+    BRP_envDue=diag_tickTime+1;
+    private _now=diag_tickTime;
+    {
+        _x params ["_name","_engine","_tolerance"];
+        if (!(_name in BRP_envTarget) || {_now<(BRP_envSettle getOrDefault [_name,0])}) exitWith {};
+        private _target=BRP_envTarget get _name;
+        private _differ=false; private _applied=_target; private _shown=_engine;
+        if (_name=="wind") then {
+            _engine=[_engine select 0,_engine select 1];
+            _shown=_engine;
+            if (!("wind" in BRP_envBase)) then {
+                // First look after a recorded apply: the engine's own reading
+                // becomes the reference, so its wind model is not mistaken for
+                // another system's change.
+                BRP_envBase set ["wind",_engine];
+            } else {
+                private _base=BRP_envBase get "wind";
+                _differ=sqrt ((((_engine select 0)-(_base select 0))^2)+(((_engine select 1)-(_base select 1))^2))>_tolerance;
+            };
+        } else {
+            if (_name=="fog") then {
+                // fogParams is [value, decay, base]. A target recorded as a
+                // plain number keeps the engine's own decay and base, so
+                // compare and reassert the value alone.
+                _differ=abs ((_engine select 0)-(_target select 0))>_tolerance;
+                if (count _target>2) then {
+                    _differ=_differ || {abs ((_engine select 1)-(_target select 1))>_tolerance}
+                        || {abs ((_engine select 2)-(_target select 2))>_tolerance};
+                    _applied=+_target;
+                    _shown=[_engine select 0,_engine select 1,_engine select 2];
+                } else {
+                    _applied=_target select 0;
+                    _shown=_engine select 0;
+                };
+            } else {
+                _differ=abs (_engine-_target)>_tolerance;
+            };
+        };
+        if (!_differ) exitWith {};
+        // Within ten seconds of a recorded wind change, take a difference as
+        // the engine catching up: reassert it, but do not count or report it.
+        private _report=!(_name=="wind" && {_now<BRP_envWindChanged+10});
+        switch (_name) do {
+            case "wind": {setWind [_applied select 0,_applied select 1,true];};
+            case "fog": {0 setFog _applied;};
+            case "overcast": {0 setOvercast _applied;};
+            case "rain": {0 setRain _applied;};
+            case "waves": {0 setWaves _applied;};
+            case "lightnings": {0 setLightnings _applied;};
+        };
+        BRP_envSettle set [_name,_now+1];
+        // Rebase the wind at the next pass, after the reassert takes effect.
+        if (_name=="wind") then {BRP_envBase deleteAt _name;};
+        if (!_report) exitWith {};
+        BRP_envLogCount=BRP_envLogCount+1;
+        if (BRP_envLogName=="") then {
+            BRP_envLogName=_name;
+            BRP_envLogApplied=[_applied] call BRP_fnc_envText;
+            BRP_envLogEngine=[_shown] call BRP_fnc_envText;
+        };
+    } forEach [
+        ["wind",wind,BRP_envWindTolerance],
+        ["overcast",overcast,BRP_envTolerance],
+        ["fog",fogParams,BRP_envTolerance],
+        ["rain",rain,BRP_envTolerance],
+        ["waves",waves,BRP_envTolerance],
+        ["lightnings",lightnings,BRP_envTolerance]
+    ];
+    // One line per 30 seconds of drift, and one explanation before the first.
+    if (BRP_envLogName!="" && {_now>=BRP_envLogDue}) then {
+        if (!BRP_envExplained) then {
+            BRP_envExplained=true;
+            diag_log "DREWSKI_ENV|note=another system in this mission changed the environment; the viewer now reasserts the recorded values";
+        };
+        diag_log format ["DREWSKI_ENV|drift=%1|applied=%2|engine=%3|count=%4",BRP_envLogName,BRP_envLogApplied,BRP_envLogEngine,BRP_envLogCount];
+        BRP_envLogDue=_now+30;
+        BRP_envLogName=""; BRP_envLogApplied=""; BRP_envLogEngine=""; BRP_envLogCount=0;
     };
 };
 BRP_fnc_renderActors = {
+    call BRP_fnc_environmentFrame;
     private _profile=missionNamespace getVariable ["BRV44_profile",false];
     // One pool line every 30 seconds of playback, and none while the pool is off.
     if (BRP_playing && {diag_tickTime>=BRP_poolLogDue}) then {
