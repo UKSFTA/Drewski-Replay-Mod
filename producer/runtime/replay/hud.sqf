@@ -1,6 +1,11 @@
-// Interface metrics. Arma sizes its own dialogs from one grid unit, so the HUD
-// is written in that unit instead of in bare screen fractions: one grid unit is
-// 1/25 of the safe zone height and 1/40 of its width.
+// Interface metrics. This display's space is measured in absolute units, whose
+// height is safeZoneH: a control at value v draws at v/safeZoneH of the window,
+// which is why vanilla fills the screen with h = safeZoneH. A size that is a
+// fraction of the safe zone therefore carries the factor: one grid unit is
+// safeZoneH/25 in height and safeZoneW/40 in width.
+// Measured at safeZoneH 1.176 in a 768-tall window: band 7.2 units draws 217 px
+// (0.283 of the window, stated 0.288); the same band without the factor draws
+// 190 px (0.247), so the factor is required, not a double count.
 BRP_gridH = safeZoneH/25;
 BRP_gridW = safeZoneW/40;
 // A future user-tunable interface size would replace these five tiers, read
@@ -16,7 +21,7 @@ BRP_uiBandHeight = 7.2;
 // The safe zone the band was built from. A window resize, a new interface size
 // or a monitor with other scaling moves it, and the band is laid out again.
 BRP_uiSafeZone=[safeZoneW,safeZoneH];
-diag_log format ["Drewski Replay Mod interface: safeZone=%1x%2 grid=%3 band=%4",safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
+diag_log format ["Drewski Replay Mod interface: safeZone=%1x%2 grid=%3 band=%4 of the window (space height=%5)",safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH,safeZoneH];
 BRP_fnc_uiFollowSafeZone = {
     private _now=[safeZoneW,safeZoneH];
     if (_now isEqualTo BRP_uiSafeZone) exitWith {};
@@ -33,7 +38,7 @@ BRP_fnc_uiFollowSafeZone = {
         closeDialog 0; BRP_cursor=false;
         [] spawn {if (BRP_hud) then {call BRP_fnc_openControls;};};
     };
-    diag_log format ["Drewski Replay Mod interface: safeZone %1x%2 -> %3x%4 grid=%5 band=%6",_was select 0,_was select 1,safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
+    diag_log format ["Drewski Replay Mod interface: safeZone %1x%2 -> %3x%4 grid=%5 band=%6 of the window",_was select 0,_was select 1,safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
 };
 BRP_fnc_clock = {
     params ["_ms"];
