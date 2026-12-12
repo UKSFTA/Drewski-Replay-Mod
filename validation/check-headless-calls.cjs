@@ -17,6 +17,20 @@ const BOOTSTRAP = path.join('replay', 'headless.sqf');
 // BR102_fnc_, BRV4_fnc_, DRM362_fnc_ and the rest.
 const FUNCTION = /^[A-Za-z][A-Za-z0-9]*_fnc_[A-Za-z0-9_]+$/;
 
+// Global state is read by name, and an undefined name aborts the same way. The
+// prefixes are the families the runtime shares between files.
+const STATE = /^[A-Za-z][A-Za-z0-9]*_([A-Za-z0-9_]+)$/;
+const STATE_PREFIXES = ['BRP', 'BRD', 'BRS', 'BR89', 'BR91', 'BR90', 'BR92', 'BR102', 'BR116', 'BR117',
+    'BRV4', 'BRV41', 'BRV44', 'BRV45', 'BRV46', 'BR362', 'DRC', 'DR365', 'DRM362'];
+// A read that the file guards with isNil "name" cannot run before the name is
+// set. Only a guard in the same compiled set counts.
+const GUARDED = /isNil\s+"([A-Za-z][A-Za-z0-9_]*)"/g;
+// A name the exported mission states before the runtime boots, with the reason
+// the runtime must not restate it.
+const PROVIDED = new Map([
+    ['BRP_bakeGroups', 'producer/export.cjs writes the group count into the mission init.sqf before the runtime boots.'],
+]);
+
 // A call needs a bare name after it. `call (something)` and `call _local` are
 // not names this gate can resolve, and a local name is not shared state.
 const CALL = /(?:^|[^A-Za-z0-9_])(?:call|spawn)\s+([A-Za-z][A-Za-z0-9_]*)/g;
@@ -64,7 +78,41 @@ function stripComments(source) {
     return out;
 }
 
-function names(source, pattern) {
+// A read is a state name that is not the target of an assignment on that line.
+// Strings are removed first, so a getVariable name and a setVariable key are
+// not reads.
+function stateReads(source) {
+    const found = [];
+    const lines = stripComments(source).split('\n');
+    for (let index = 0; index < lines.length; index += 1) {
+        const text = lines[index].replace(/"(?:[^"]|"")*"/g, '""');
+        const pattern = /(?:^|[^A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*)/g;
+        let match = pattern.exec(text);
+        while (match !== null) {
+            const name = match[1];
+            const rest = text.slice(match.index + match[0].length);
+            const family = name.split('_')[0];
+            if (STATE_PREFIXES.includes(family) && STATE.test(name) && !/^\s*=(?!=)/.test(rest)) {
+                found.push({ name, line: index + 1 });
+            }
+            match = pattern.exec(text);
+        }
+    }
+    return found;
+}
+
+function guardedNames(source) {
+    const found = new Set();
+    GUARDED.lastIndex = 0;
+    let match = GUARDED.exec(stripComments(source));
+    while (match !== null) {
+        found.add(match[1]);
+        match = GUARDED.exec(stripComments(source));
+    }
+    return found;
+}
+
+function names(source, pattern, keep = name => FUNCTION.test(name)) {
     const found = [];
     const clean = stripComments(source);
     const lines = clean.split('\n');
@@ -73,7 +121,7 @@ function names(source, pattern) {
         let match = pattern.exec(lines[line]);
         while (match !== null) {
             const name = match[1];
-            if (FUNCTION.test(name)) found.push({ name, line: line + 1, text: lines[line].trim() });
+            if (keep(name)) found.push({ name, line: line + 1, text: lines[line].trim() });
             match = pattern.exec(lines[line]);
         }
     }
@@ -101,6 +149,8 @@ function inspect(runtime) {
     const defined = new Set();
     const stubs = new Set();
     const called = [];
+    const reads = [];
+    const guarded = new Set();
     const searched = [BOOTSTRAP, ...files];
     for (const relative of searched) {
         const file = path.join(runtime, relative);
@@ -109,11 +159,20 @@ function inspect(runtime) {
             continue;
         }
         const source = fs.readFileSync(file, 'utf8');
-        for (const item of names(source, DEFINITION)) {
+        // Every assignment defines a name: a variable and a function alike.
+        for (const item of names(source, DEFINITION, () => true)) {
             defined.add(item.name);
-            if (relative === BOOTSTRAP) stubs.add(item.name);
+            if (relative === BOOTSTRAP && item.name.includes('_fnc_')) stubs.add(item.name);
         }
         for (const item of names(source, CALL)) called.push({ ...item, file: relative });
+        for (const item of stateReads(source)) reads.push({ ...item, file: relative });
+        for (const name of guardedNames(source)) guarded.add(name);
+    }
+    const openState = new Map();
+    for (const item of reads) {
+        if (defined.has(item.name) || guarded.has(item.name) || PROVIDED.has(item.name)) continue;
+        if (openState.has(item.name)) continue;
+        openState.set(item.name, item);
     }
     // One line can call the same name twice, and a name is one finding.
     const seen = new Set();
@@ -125,7 +184,7 @@ function inspect(runtime) {
         seen.add(key);
         missing.push({ file: item.file, name: item.name, line: item.line, text: item.text });
     }
-    return { files, defined, stubs, called, missing };
+    return { files, defined, stubs, called, missing, reads, guarded, state: [...openState.values()] };
 }
 
 function main(argv) {
@@ -144,10 +203,15 @@ function main(argv) {
     for (const item of result.missing) {
         process.stdout.write(item.file + ':' + item.line + ' calls ' + item.name + ', and no compiled file defines it\n');
     }
+    for (const item of result.state) {
+        process.stdout.write(item.file + ':' + item.line + ' reads ' + item.name + ', and no compiled file states it\n');
+    }
     process.stdout.write('Compiled files: ' + result.files.length + '. Names defined: ' + result.defined.size
         + ' (' + result.stubs.size + ' in the bootstrap). Names called: ' + result.called.length + '.\n');
-    if (result.missing.length > 0) {
-        process.stdout.write('Result: FAIL. ' + result.missing.length + ' call(s) reach an undefined name.\n');
+    const open = result.missing.length + result.state.length;
+    if (open > 0) {
+        process.stdout.write('Result: FAIL. ' + result.missing.length + ' call(s) reach an undefined name and '
+            + result.state.length + ' read(s) reach an undefined variable.\n');
         return 1;
     }
     process.stdout.write('Result: PASS\n');
