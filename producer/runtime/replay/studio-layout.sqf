@@ -17,7 +17,7 @@ BRP_fnc_uiHit={
     _hit
 };
 // The band, in grid units: the background, then each row's offset from the top
-// of the band and its height. The band is 7.2 units of the safe zone's 25, so
+// of the band and its height. The band is 4.9 units of the safe zone's 25, so
 // it holds its proportion at every interface size and its last row (24.65 of
 // 25) stays inside the safe zone. Buttons share the row that the hint row of
 // the clean view uses; the two never appear together.
@@ -32,12 +32,12 @@ BRP_fnc_compactTimeline={
             _c ctrlSetFontHeight (_font*_g); _c ctrlCommit 0;
         };
     } forEach [
-        [100,1.0,17.5,38.0,7.2,0.9],
-        [101,1.48,17.7,37.0,1.6,1.2],
-        [102,1.48,19.45,37.0,1.3,0.9],
-        [105,1.48,20.9,37.0,1.1,0.9],
-        [104,1.48,22.1,37.0,1.25,0.9],
-        [103,1.48,23.5,37.0,1.15,0.9],
+        [100,1.0,19.75,38.0,4.9,0.46],
+        [101,1.48,19.95,37.0,0.95,0.58],
+        [102,1.48,20.95,37.0,0.85,0.46],
+        [105,1.48,21.85,37.0,0.85,0.46],
+        [104,1.48,22.75,37.0,0.9,0.46],
+        [103,1.48,23.7,37.0,0.95,0.46],
         [121,14.4,10.5,11.2,2.25,0.55]
     ];
     (_d displayCtrl 100) ctrlSetBackgroundColor [0.018,0.027,0.033,0.92];
@@ -45,7 +45,7 @@ BRP_fnc_compactTimeline={
         { _x params ["_id","_cx","_w"];
             private _c=_d displayCtrl _id;
             if (!isNull _c) then {
-                _c ctrlSetPosition [safeZoneX+_cx*_gw,safeZoneY+22.1*_g,_w*_gw,1.25*_g];
+                _c ctrlSetPosition [safeZoneX+_cx*_gw,safeZoneY+22.75*_g,_w*_gw,0.9*_g];
                 _c ctrlSetFontHeight (BRP_fontBody*_g); _c ctrlCommit 0;
             };
         } forEach [[117,29.0,9.6],[110,1.5,6.2],[111,8.0,5.0],[112,13.4,1.5],[113,15.3,1.5],[114,17.2,2.4],[115,20.0,3.4],[116,23.8,4.6]];
