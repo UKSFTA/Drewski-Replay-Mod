@@ -337,6 +337,8 @@ The analyser needs Node.js. Give it the path to the `.rpt` file.
 | No replay after a round | The server ran with `-noLogs`, or the mission had no recorder. The recorder needs logging enabled. |
 | `Couldn't find a valid ICU package` | The container image has no ICU. Install `libicu72` or use the sidecar image. |
 | The server starts but loads no mission | `-autoInit` needs `persistent = 1` in `server.cfg`. |
+| The server dies at mission start | `*** longjmp causes uninitialized stack frame ***: terminated` or `*** stack smashing detected ***: terminated` in the server log. The process aborted inside the Steam client library, and not in the replay. The line `SteamAPI_Init(): Loaded ...` names the library that the server took. When it names `~/.local/share/Steam/linux64/steamclient.so`, the server used the library of the desktop Steam installation. The abort follows `Connected to Steam servers`, before any mission script runs. Host the server on a machine without the desktop Steam client, and check that the log says `Loaded local 'steamclient.so'`. |
+| The mission restarts in a loop | The log repeats `No entry 'bin\config.bin/CfgWorlds.<world>'`. The replay's world is not installed on the server. The engine ends each mission just after it starts, and `-autoInit` starts it again. Install the terrain that the recording used, as a mod folder that the server loads. |
 
 ### Server-side export sidecar
 
