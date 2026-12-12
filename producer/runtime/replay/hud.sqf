@@ -5,14 +5,14 @@ BRP_gridH = safeZoneH/25;
 BRP_gridW = safeZoneW/40;
 // A future user-tunable interface size would replace these five tiers, read
 // once here. Nothing else in the layout carries a size of its own.
-BRP_fontTimecode = 1.2;   // band timecode and title
-BRP_fontBody = 0.9;       // band body rows and buttons
-BRP_fontHeading = 1.4;    // panel headings
+BRP_fontTimecode = 0.58;   // band timecode and title
+BRP_fontBody = 0.46;       // band body rows and buttons
+BRP_fontHeading = 0.52;    // panel headings
 BRP_fontPanel = 0.7;      // side panel rows and buttons
 BRP_fontGuide = 0.6;      // control guide, 18 rows in one column
 // The band is anchored to a fixed bottom line and measured in grid units, so it
 // keeps its proportion at every interface size and cannot pass the safe zone.
-BRP_uiBandHeight = 7.2;
+BRP_uiBandHeight = 4.9;
 diag_log format ["Drewski Replay Mod interface: safeZone=%1x%2 grid=%3 band=%4",safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
 BRP_fnc_clock = {
     params ["_ms"];

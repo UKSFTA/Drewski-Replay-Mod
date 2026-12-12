@@ -11,7 +11,7 @@ _required pushBack "dr365b0";
 private _missing = _required select { !(isClass (_patches >> _x)) };
 DRM_pitchStatus = "";
 if (count _missing == count _required) then {
-    DRM_pitchStatus = "  |  Enable Drewski Replay Mod";
+    DRM_pitchStatus = "  |  pitch off";
 } else {
     if (_missing isNotEqualTo []) then { DRM_pitchStatus = "  |  Drewski Replay Mod animation files missing (see RPT)"; };
 };
