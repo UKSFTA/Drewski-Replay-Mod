@@ -237,7 +237,9 @@ if (isServer) then {
         // Admission is atomic; pressure asks sender to retry rather than counting a dropped record.
         if (count BAR_queue+count _write+1>BAR_queueLimit) exitWith {["serverBackpressure",count _rows,[_who,_seq,count BAR_queue]] call BAR_fnc_deliveryNote;};
         if (_lost>0) then {[_bad,_lost,_who,_id,_seq] call BAR_fnc_rejectedRows};
-        _write pushBack ["deliveryCommit",_who,_instance,_seq]; BAR_queue append _write;
+        _write pushBack ["deliveryCommit",_who,_instance,_seq];
+        if (count BAR_queue==0) then {BAR_queueHeadAt=diag_tickTime;};
+        BAR_queue append _write;
         _seen set [_seq,[0,count _rows]]; ["admittedRows",count _rows,[_who,_id,_seq,_ageMin,_ageMax]] call BAR_fnc_deliveryNote;
     };
 };
