@@ -35,17 +35,15 @@ jobs:
         include:
           - os: windows-latest
             engine: powershell
-            shell: powershell
           - os: ubuntu-latest
             engine: pwsh
-            shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Decode the shared fixture
-        shell: ${{ matrix.shell }}
+        shell: pwsh
         run: |
           $text = node producer/tests/decode.cjs --engine ${{ matrix.engine }} 2>&1 | Out-String
           Write-Output $text
