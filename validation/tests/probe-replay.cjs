@@ -13,7 +13,7 @@ const { member, savePbo, openPbo, unpack } = require('../../producer/portable/li
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
     boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, portOf,
-    serverConfig, serverBasicConfig, fidDifference, pairRow, clockOf,
+    serverConfig, serverBasicConfig, fidDifference, pairRow, clockOf, driftOf, driftJudgement,
     runtimePlan, checkoutRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
@@ -763,6 +763,42 @@ function maxGapOf(record) {
     equal(pairRow('', 2).ok, true, 'an identical pair passes');
     equal(pairRow('', 0).ok, false, 'a pair with no samples cannot pass');
     equal(pairRow(fidDifference(one, two), 2).ok, false, 'a differing pair fails');
+}
+
+    // 17. A drift window is weighed as a whole: the ramp shows the replacement,
+    // the end of the window shows the recorded vector back in place.
+{
+    const window = (readings) => {
+        const lines = [line('TASK77|inject|setWind0|s=3', 1000)];
+        readings.forEach((pair, index) => {
+            lines.push(line('TASK77|wind|s=' + (3 + index) + '|[' + pair.join(',') + ',0]', 1000 + index * 1000));
+        });
+        return lines.map(entry => entry.text).join('\n');
+    };
+    const target = [1.591, 3.117];
+    const ramp = driftJudgement(window([[1.592, 3.117], [1.124, 2.202], [0.655, 1.283], [1.002, 1.963],
+        [1.471, 2.882], [1.441, 3.19]]), { drift: target });
+    equal(ramp.ok, true, 'a ramp that comes back to the recorded vector passes');
+    ok(ramp.worst >= 1.5, 'the ramp is measured as more than the floor');
+    ok(ramp.end <= 0.5, 'the end of the window is inside the hold');
+
+    const stuck = driftJudgement(window([[1.6, 3.1], [0.1, 0.1], [0.1, 0.1], [0.1, 0.1]]), { drift: target });
+    equal(stuck.ok, false, 'a window that stays off the recorded vector fails');
+
+    const nudge = driftJudgement(window([[1.592, 3.117], [1.4, 2.9], [1.3, 2.8], [1.4, 3.0]]), { drift: target });
+    equal(nudge.ok, false, 'a window that never exceeds the floor fails: the injection was not seen');
+
+    const absent = driftJudgement('TASK77|wind|s=3|[1,2,0]', { drift: target });
+    equal(absent.ok, false, 'a report with no injection fails');
+    equal(absent.line, false, 'the absence of the runtime line is stated');
+    ok(/DREWSKI_ENV\|drift absent/.test(absent.measured), 'the measured text says the line was absent');
+
+    const stated = driftJudgement(window([[1.592, 3.117], [0.6, 1.2], [1.5, 3.0]])
+        + '\n"16:28:31 \"DREWSKI_ENV|drift=wind|applied=1.591,3.117|engine=0.647,1.089|count=1\""',
+        { drift: target });
+    equal(stated.line, true, 'the runtime drift line is noticed when it is present');
+    equal(driftOf('1.591,3.117').length, 2, 'a drift vector is two numbers');
+    assert.throws(() => driftOf('1.5'), /--drift/, 'a drift vector of one number is refused');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });

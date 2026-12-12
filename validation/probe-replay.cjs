@@ -49,7 +49,10 @@ const PROTON = process.env.BRP_PROTON
     || path.join(os.homedir(), '.steam/steam/compatibilitytools.d/Proton-CachyOS Latest/proton');
 const STEAM_ROOT = process.env.STEAM_ROOT || path.join(os.homedir(), '.steam/steam');
 const MOD_DIR = process.env.BRP_MOD || '';
-const WINDOW = { x: 0, y: 0, width: 1280, height: 720 };
+// The window the client runs in. A visual check must run at the display's own
+// resolution, because the HUD is sized in safe-zone units and a small window
+// makes every size look wrong for the wrong reason.
+let WINDOW = { x: 0, y: 0, width: 1280, height: 720 };
 const REPO = path.join(__dirname, '..');
 
 // The frame gap the run holds itself to. Measured on this machine during the
@@ -64,6 +67,14 @@ const FRAME_CEILING_MS = 250;
 // enough that the first chunk load sits inside the measured window. 500 ms is
 // above every run that reached its end and far below a stalled one.
 const HEADLESS_CEILING_MS = 500;
+// The drift case weighs the wind a replay applies against the vector an
+// injected script forces. The engine ramps toward whatever is set: measured on
+// this machine, the reading moved 1.0 to 1.3 m/s in one second after a forced
+// vector, so the floor is above that ramp and a nudge cannot be counted as a
+// replacement. The hold is the runtime's own reassert tolerance.
+const DRIFT_FLOOR = 1.5;
+const DRIFT_HOLD = 0.5;
+const DRIFT_WINDOW = 6;
 // The replay clock must advance this share of the wall time between the ready
 // mark and the end mark, so a run that idles mid-replay is not a pass.
 const CLOCK_SHARE = 0.95;
@@ -439,6 +450,87 @@ function seekMeasured(record, options) {
         + (end === null || end.generation === null ? '' : ' to ' + end.generation);
 }
 
+// A drift fixture states two things in the report: each forced vector, and the
+// engine's wind reading once a second. Both are read here so the case can be
+// weighed over a window instead of at one instant.
+const DRIFT_INJECT = /TASK77\|inject\|[^|]*\|s=(\d+)/;
+const DRIFT_WIND = /TASK77\|wind\|s=(\d+)\|\[([^\]]+)\]/;
+
+function driftReadings(text) {
+    let injected = null;
+    let injectedAt = null;
+    const samples = [];
+    for (const line of String(text).split(/\r?\n/)) {
+        const inject = DRIFT_INJECT.exec(line);
+        if (inject !== null && injectedAt === null) {
+            injectedAt = Number(inject[1]);
+            const forced = /setWind\s*\[\s*([-0-9.]+)\s*,\s*([-0-9.]+)/.exec(line);
+            injected = forced === null ? [0, 0] : [Number(forced[1]), Number(forced[2])];
+            continue;
+        }
+        const wind = DRIFT_WIND.exec(line);
+        if (wind === null) continue;
+        const parts = wind[2].split(',').map(Number);
+        if (parts.length < 2 || parts.some(value => !Number.isFinite(value))) continue;
+        samples.push({ second: Number(wind[1]), x: parts[0], y: parts[1] });
+    }
+    return { injected, injectedAt, samples };
+}
+
+// The window after the first injection, weighed as a whole: the largest
+// difference says the replacement was seen, and the reading at the end says the
+// recorded vector was put back. One instant cannot say both.
+function driftJudgement(text, options) {
+    const settings = options || {};
+    const target = settings.drift;
+    const window = settings.driftWindow || DRIFT_WINDOW;
+    const floor = settings.driftFloor || DRIFT_FLOOR;
+    const hold = settings.driftHold || DRIFT_HOLD;
+    const read = driftReadings(text);
+    const line = /DREWSKI_ENV\|drift=wind\|/.test(String(text));
+    if (target === undefined || target === null) {
+        return { ok: false, measured: 'no recorded vector was stated to weigh against, DREWSKI_ENV|drift '
+            + (line ? 'present' : 'absent'), line, window, floor, hold };
+    }
+    if (read.injectedAt === null) {
+        return { ok: false, measured: 'no injection line in the report, DREWSKI_ENV|drift '
+            + (line ? 'present' : 'absent'), line, window, floor, hold };
+    }
+    const inside = read.samples.filter(sample => sample.second >= read.injectedAt
+        && sample.second < read.injectedAt + window);
+    if (inside.length < 2) {
+        return { ok: false, measured: 'fewer than two readings inside the ' + window + ' s window, DREWSKI_ENV|drift '
+            + (line ? 'present' : 'absent'), line, window, floor, hold };
+    }
+    let worst = -1;
+    let worstSecond = null;
+    for (const sample of inside) {
+        const shift = Math.hypot(sample.x - target[0], sample.y - target[1]);
+        if (shift > worst) {
+            worst = shift;
+            worstSecond = sample.second;
+        }
+    }
+    const end = inside[inside.length - 1];
+    const endShift = Math.hypot(end.x - target[0], end.y - target[1]);
+    const ok = worst >= floor && endShift <= hold;
+    const round = (value) => Math.round(value * 100) / 100;
+    return {
+        ok,
+        worst: round(worst),
+        worstSecond,
+        end: round(endShift),
+        readings: inside.length,
+        window,
+        floor,
+        hold,
+        line,
+        measured: 'worst ' + round(worst) + ' m/s at s=' + worstSecond + ', end ' + round(endShift)
+            + ' m/s over ' + inside.length + ' readings in ' + window + ' s (floor ' + floor
+            + ', hold ' + hold + '), DREWSKI_ENV|drift ' + (line ? 'present' : 'absent')
+    };
+}
+
 // The verdict, as a table of rows. A row that misses makes the probe fail, and
 // the exit code is the code the run returns.
 function judge(record, options) {
@@ -576,6 +668,15 @@ function judge(record, options) {
                 + (clock.share * 100).toFixed(1) + ' percent'
                 + (clock.offset === 0 ? '' : ' from ' + Math.round(clock.start) + ' ms'),
         clock !== null && clock.share >= share);
+
+    if (options && options.driftResult !== undefined) {
+        const drift = options.driftResult;
+        add('drift',
+            'the reading inside ' + drift.window + ' s of the injection moves by at least ' + drift.floor
+                + ' m/s and is back within ' + drift.hold + ' m/s at the end',
+            drift.measured,
+            drift.ok);
+    }
 
     add('log integrity',
         'no cut or unreadable marker',
@@ -856,6 +957,15 @@ function seekOf(text) {
     return value;
 }
 
+// The recorded wind vector a drift run weighs against, stated as `x,y` in m/s.
+function driftOf(text) {
+    const parts = String(text === undefined ? '' : text).split(',').map(Number);
+    if (parts.length !== 2 || parts.some(value => !Number.isFinite(value))) {
+        throw new Absent('--drift states the recorded wind vector as x,y in m/s, and `' + text + '` is not');
+    }
+    return parts;
+}
+
 // A stated server port. The server also takes the port above it for Steam
 // queries, so a statement outside the range is refused before a launch.
 function portOf(text) {
@@ -875,7 +985,17 @@ function portOf(text) {
 // exported before those fixes and the probe must weigh them as the repository
 // ships them. Every other runtime file stays as the archive holds it, because the
 // page layout of an older export is read only by the runtime of its own day.
-const SHIPPED = ['warmup.sqf', 'powertrain.sqf', 'bootstrap.sqf'];
+// Files the probe weighs from the checkout rather than the archive. The whole
+// runtime travels together, because a moved function breaks when half of it is
+// new: shipping the checkout's HUD without its pause.sqf once lost
+// BRP_fnc_pausedState mid-playback. The page reader is the one exception: an
+// archive patches replay\read117.sqf at export to decode its own compact pages,
+// so the reader and the export must stay a pair.
+const SHIPPED = (() => {
+    const skip = new Set(['read117.sqf']);
+    const dir = path.join(REPO, 'producer/runtime/replay');
+    return fs.readdirSync(dir).filter(name => name.endsWith('.sqf') && !skip.has(name)).sort();
+})();
 // A fidelity run needs the two files the sampler lives in. The archived replay
 // was exported before them, so the run ships both from this checkout; the gate
 // stays off in every other run.
@@ -1011,7 +1131,10 @@ function durationOf(input) {
     return found ? Number(found[1]) : null;
 }
 
-const PROFILE = 'language="English";\n'
+// Written when the profile folder is created, so a stated window size reaches
+// the file rather than the value the module held at load.
+function profileText() {
+    return 'language="English";\n'
     + 'displayMode=0;\n'
     + 'winX=' + WINDOW.x + ';\n'
     + 'winY=' + WINDOW.y + ';\n'
@@ -1023,6 +1146,7 @@ const PROFILE = 'language="English";\n'
     + 'fullScreenHeight=' + WINDOW.height + ';\n'
     + 'renderWidth=' + WINDOW.width + ';\n'
     + 'renderHeight=' + WINDOW.height + ';\n';
+}
 
 // ------------------------------------------------------------- the client
 
@@ -1457,7 +1581,8 @@ function parseArguments(argv) {
         replay: '', keep: false, capture: false, fallback: 'strict', sound: false,
         timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto',
         seek: null, fidelity: false, server: false, port: 0, pair: false, play: false,
-        openDisplay: null, openFor: 10000, openForStated: false
+        openDisplay: null, openFor: 10000, openForStated: false,
+        drift: null, driftWindow: DRIFT_WINDOW
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -1495,6 +1620,15 @@ function parseArguments(argv) {
             options.stated = true;
         }
         else if (argument === '--mod') options.mod = rest[index += 1] || '';
+        else if (argument === '--window') {
+            const size = /^(\d+)x(\d+)$/.exec(rest[index += 1] || '');
+            if (!size) throw new Absent('--window states WIDTHxHEIGHT, and the value given is not');
+            WINDOW = { x: 0, y: 0, width: Number(size[1]), height: Number(size[2]) };
+        }
+        else if (argument === '--drift') options.drift = driftOf(rest[index += 1]);
+        else if (argument.startsWith('--drift=')) options.drift = driftOf(argument.slice('--drift='.length));
+        else if (argument === '--drift-window') options.driftWindow = Number(rest[index += 1]);
+        else if (argument.startsWith('--drift-window=')) options.driftWindow = Number(argument.slice('--drift-window='.length));
         else if (argument === '--server') options.server = true;
         else if (argument === '--pair') {
             options.pair = true;
@@ -1682,7 +1816,7 @@ function main(argv) {    let options;
 
     try {
         fs.mkdirSync(profiles, { recursive: true });
-        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), PROFILE);
+        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), profileText());
         fs.mkdirSync(area, { recursive: true });
 
         // The autotest mission resolves as `<name>.<world>`: the engine opens
@@ -1872,7 +2006,9 @@ function main(argv) {    let options;
 
         const reportText = report === null ? '' : fs.readFileSync(report, 'utf8');
         const record = report === null ? parseLines([]) : parseReport(reportText);
+        const driftResult = options.drift === null ? undefined : driftJudgement(reportText, options);
         const result = judge(record, {
+            driftResult,
             fallback: options.fallback, runtime: plan.text, seek: options.seek,
             play: options.play, duration: durationMs,
             load: { readyMs, others: othersAtLaunch },
@@ -1946,6 +2082,7 @@ module.exports = {
     parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, gapSplit, fallbackClasses,
     boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, millisecondsOf,
     portOf, serverConfig, serverBasicConfig, freePort, nextFreePort, fidDifference, pairRow,
+    driftOf, driftReadings, driftJudgement, DRIFT_FLOOR, DRIFT_HOLD, DRIFT_WINDOW,
     wedgeFacts,
     seekOk, seekMeasured, seekExpected,
     runtimePlan, checkoutRevision, archiveRevision,
