@@ -27,6 +27,10 @@ BRP_probeProgressTime=0;
 BRP_probeLoadLimit=240;
 BRP_probeStall=15;
 BRP_probeSlack=120;
+// A client that stays without focus ends the run as a control failure: the
+// runtime holds its clock while the client has no focus, so the harness must
+// not read that as a replay that cannot move.
+BRP_probeControlLimit=60;
 
 BRP_fnc_probeStep={
     params [["_name",""]];
@@ -63,7 +67,7 @@ BRP_fnc_probeSafety={
     [_reason] call BRP_fnc_probeStop;
 };
 
-diag_log format ["DRPROBE|limit|%1|%2|%3",BRP_probeLoadLimit,BRP_probeStall,BRP_probeSlack];
+diag_log format ["DRPROBE|limit|%1|%2|%3|%4",BRP_probeLoadLimit,BRP_probeStall,BRP_probeSlack,BRP_probeControlLimit];
 
 BRP_probeFrameEH = addMissionEventHandler ["EachFrame",{
     if (!BRP_probeOn || {BRP_probeEnded}) exitWith {};
@@ -87,14 +91,34 @@ BRP_probeFrameEH = addMissionEventHandler ["EachFrame",{
                 BRP_probeProgressAt=_now;
                 BRP_probeProgressTime=BRP_time;
                 BRP_probePlaying=BRP_playing;
+                BRP_probeFocused=isGameFocused;
+                BRP_probeFocusAt=_now;
                 diag_log format ["DRPROBE|ready|%1|%2|%3|%4",round ((_now-BRP_probeStart)*1000),round BRP_duration,count BRP_actors,count BRV4_objects];
             };
         };
     } else {
         if (_now-BRP_probeReadyAt>BRP_probeSlack+(BRP_duration/1000)) exitWith {["run"] call BRP_fnc_probeSafety;};
-        if (BRP_playing) then {BRP_probeGapMax=BRP_probeGapMax max _gap;};
+        if (isGameFocused != BRP_probeFocused) then {
+            BRP_probeFocused=isGameFocused;
+            BRP_probeFocusAt=_now;
+            diag_log format ["DRPROBE|focus|%1|%2",[0,1] select BRP_probeFocused,round BRP_time];
+        };
+        if (BRP_playing && {isGameFocused}) then {BRP_probeGapMax=BRP_probeGapMax max _gap;};
         if (BRP_time>BRP_probeProgressTime+500) then {BRP_probeProgressAt=_now;BRP_probeProgressTime=BRP_time;};
-        if (BRP_playing && {_now-BRP_probeProgressAt>BRP_probeStall}) exitWith {["stall"] call BRP_fnc_probeSafety;};
+        // A client without focus holds the runtime's clock, so that time is not
+        // a stall and is not weighed. Time held without focus is a control
+        // failure once it passes the stated limit.
+        if (!isGameFocused) then {BRP_probeProgressAt=_now;};
+        if (!isGameFocused && {_now-BRP_probeFocusAt>BRP_probeControlLimit}) exitWith {
+            diag_log format ["DRPROBE|state|focus=0|playing=%1|loading=%2|t=%3",
+                [0,1] select BRP_playing,[0,1] select BRP_loading,round BRP_time];
+            ["control"] call BRP_fnc_probeSafety;
+        };
+        if (BRP_playing && {isGameFocused} && {_now-BRP_probeProgressAt>BRP_probeStall}) exitWith {
+            diag_log format ["DRPROBE|state|focus=%1|playing=%2|loading=%3|t=%4",
+                [0,1] select isGameFocused,[0,1] select BRP_playing,[0,1] select BRP_loading,round BRP_time];
+            ["stall"] call BRP_fnc_probeSafety;
+        };
         if (BRP_time>=BRP_duration) exitWith {call BRP_fnc_probeEnd;};
         while {!BRP_probeEnded && {BRP_time>=(BRP_probeNext*1000)}} do {
             [format ["t%1",BRP_probeNext]] call BRP_fnc_probeStep;
