@@ -24,6 +24,15 @@ function flat(value) {
 function names(text, value) {
     return flat(text).includes(flat(value));
 }
+// Win32 resolves a short 8.3 path, but the tool prints the long form, so every
+// expectation built from a short temp root failed a compare while every file
+// operation still worked. The scratch root is taken in its long form once.
+function tempRoot() {
+    let full = os.tmpdir();
+    try { full = fs.realpathSync.native(full); } catch (error) { full = path.resolve(full); }
+    // libuv drops the extended prefix itself; a host that keeps it must not print one.
+    return full.replace(/^\\\\\?\\/, '');
+}
 function firstLine(text) {
     return String(text === undefined || text === null ? '' : text).split(/\r?\n/)[0];
 }
@@ -124,11 +133,11 @@ function main(argv) {
     }
     console.log('Tool: '+tool+' ('+fs.statSync(tool).mtime.toISOString()+')');
     const cliExtra = ['--binary', tool];
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'DrewskiCliTest-'));
+    const scratch = fs.mkdtempSync(path.join(tempRoot(),'DrewskiCliTest-'));
     try {
         return suite(tool, cliExtra, scratch, required);
     } finally {
-        if (path.dirname(scratch)!==path.resolve(os.tmpdir()) || !/^DrewskiCliTest-[\w-]+$/.test(path.basename(scratch))) throw new Error('Unexpected scratch path');
+        if (path.dirname(scratch)!==tempRoot() || !/^DrewskiCliTest-[\w-]+$/.test(path.basename(scratch))) throw new Error('Unexpected scratch path');
         fs.rmSync(scratch,{recursive:true,force:true});
     }
 }
@@ -483,9 +492,11 @@ function record(tool, scratch) {
         check(members.includes('bellum\\init.sqf'), 'the packed mission has no recorder payload');
         check(members.includes('init.sqf'), 'the packed mission has no init.sqf');
     }
-    const init = fs.readFileSync(path.join(mission,'init.sqf'),'utf8');
+    // The recorder copies the newline the mission already uses, which is CRLF on
+    // a Windows checkout, so both sides of this compare drop the carriage return.
+    const init = fs.readFileSync(path.join(mission,'init.sqf'),'utf8').replace(/\r\n/g,'\n');
     check(init.startsWith('// Drewski Replay Mod\n[] execVM "bellum\\init.sqf";\n'),
-        'record did not add the startup hook: '+init.slice(0,80));
+        'record did not add the startup hook: '+JSON.stringify(init.slice(0,80)));
     const backups = path.join(area,'.drewski-replay-backups','RecorderSmoke.VR');
     check(fs.existsSync(backups) && fs.readdirSync(backups).length===1, 'record wrote no backup folder');
     const again = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);
