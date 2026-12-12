@@ -335,6 +335,29 @@ function maxGap(record) {
     return steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
 }
 
+// A run that forced a display states its frame gaps in two parts. The frames
+// inside the forced window are Arma building its own menu, which a player pays
+// too when they open the pause menu, so they are weighed as menu construction
+// and not as playback. They are still counted and their worst is still stated:
+// a cost the operator can feel must not vanish from the row. A frame outside the
+// window is weighed against the same ceiling as before.
+function gapSplit(record) {
+    const forced = record.forced;
+    const released = record.released;
+    const inside = { count: 0, max: 0 };
+    let outside = null;
+    for (const step of steady(record)) {
+        if (forced !== null && released !== null
+            && step.replayMs >= forced.replayMs && step.replayMs <= released.replayMs) {
+            inside.count += 1;
+            inside.max = Math.max(inside.max, step.gapMs);
+            continue;
+        }
+        outside = outside === null ? step.gapMs : Math.max(outside, step.gapMs);
+    }
+    return { outside, inside };
+}
+
 // The replay clock against the wall time it was read at, from the 1 s mark of
 // the window to its end. A run that started at a timecode begins that window
 // at the timecode, which shifts both readings by the same amount, so the share
@@ -491,11 +514,14 @@ function judge(record, options) {
                 : lost + ' focus loss(es), regained, so the frozen time was not weighed',
         !control);
 
-    const gap = maxGap(record);
+    const split = gapSplit(record);
+    const forcedHeld = record.forced !== null && record.released !== null;
+    const gap = forcedHeld ? split.outside : maxGap(record);
     add('frame gap',
-        'at most ' + ceiling + ' ms after the first second',
-        gap === null ? 'no mark' : gap + ' ms',
-        gap !== null && gap <= ceiling);
+        'at most ' + ceiling + ' ms after the first second'
+            + (forcedHeld ? ', outside the forced window' : ''),
+        forcedHeld && gap === null ? 'no frame outside the forced window' : gap === null ? 'no mark' : gap + ' ms',
+        forcedHeld ? (gap === null || gap <= ceiling) : (gap !== null && gap <= ceiling));
 
     const allow = options !== undefined && options.fallback === 'allow';
     const missing = fallbackClasses(record);
@@ -553,7 +579,9 @@ function judge(record, options) {
                 : 'forced ' + forced.replayMs + ' ms, released '
                     + (released === null ? 'absent' : released.replayMs + ' ms, the clock moved ' + moved + ' ms')
                     + ', ' + held.length + ' held line(s), ' + resumed + ' timing line(s) after it'
-                    + (record.display === null ? ', no display mark' : ', display idd ' + record.display.idd),
+                    + (record.display === null ? ', no display mark' : ', display idd ' + record.display.idd)
+                    + ', ' + split.inside.count + ' frame(s) inside the window'
+                    + (split.inside.count === 0 ? '' : ', max ' + split.inside.max + ' ms, weighed as menu construction, not playback'),
             wedgeCode === 0);
     }
 
@@ -1396,7 +1424,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-    parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
+    parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, gapSplit, fallbackClasses,
     boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, millisecondsOf,
     wedgeFacts,
     seekOk, seekMeasured, seekExpected,

@@ -667,5 +667,34 @@ function maxGapOf(record) {
     equal(both.code, 4, 'a stall after a jump still fails the run');
 }
 
+// 16. A menu costs one long frame: it is stated, not silently dropped, and a
+// gap outside the window still fails against the same ceiling.
+{
+    const withMarks = (steps) => parseLines(healthy().concat([
+        line('DRPROBE|display|0|49', 61900),
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|69872|73000', 73000)
+    ].concat(steps)));
+
+    const inside = withMarks([line('DRPROBE|step|t60|60000|60|1408', 62200)]);
+    const menu = judge(inside, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(menu, 'frame gap').ok, true, 'a long frame inside the forced window is weighed as menu building');
+    equal(row(menu, 'frame gap').measured, '62 ms', 'the gap row states the worst frame outside the window');
+    ok(/1 frame\(s\) inside the window, max 1408 ms, weighed as menu construction/.test(row(menu, 'wedge').measured),
+        'the wedge row states the excluded frame count and its maximum');
+    equal(row(menu, 'wedge').ok, true, 'the hold still passes with a menu frame inside the window');
+
+    const outside = withMarks([line('DRPROBE|step|t30|30000|60|1408', 31000)]);
+    const slow = judge(outside, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(slow, 'frame gap').ok, false, 'a long frame outside the window still fails the gap row');
+    equal(row(slow, 'frame gap').measured, '1408 ms', 'the failing gap row states the frame it weighed');
+}
+
 fs.rmSync(folder, { recursive: true, force: true });
 console.log('probe-replay test: ' + checks + ' checks passed');
