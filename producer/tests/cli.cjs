@@ -186,6 +186,7 @@ function suite(tool, cliExtra, scratch, required) {
     }
     installReplay(tool, replayPbo || syntheticReplay(scratch), scratch);
     installReplayDetected(tool, replayPbo || syntheticReplay(scratch), scratch);
+    runtimeStamp(tool, scratch);
     surface(tool, scratch);
     selection(tool, scratch);
     truncation(tool, scratch);
@@ -259,6 +260,39 @@ function syntheticReplay(scratch) {
     const pbo = path.join(scratch,'CliSuite.Tanoa.pbo');
     savePbo(pbo,[member('mission.sqm','"DRPortableDirect"'),member('replay\\actors.sqf','// replay actors')]);
     return pbo;
+}
+
+// A stamped replay and a legacy one: the current runtime installs quietly, and
+// an older replay warns in one line but still installs with exit 0.
+function runtimeStamp(tool, scratch) {
+    const source = fs.readFileSync(path.join(root,'producer','runtime','replay','version.sqf'),'utf8');
+    const match = /BRP_runtimeRevision\s*=\s*"([^"\s]*)"/.exec(source);
+    check(match!==null, 'the runtime version file holds no revision constant');
+    if (!match) return;
+    const fields = [1,'"Tanoa"','"Test"',1000,15000,1,'[]','[]','[]',false,'"ASL"'];
+    const stamp = (revision) => '['+fields.concat(revision ? ['"'+revision+'"'] : []).join(',')+']';
+    const current = path.join(scratch,'CliStamped.Tanoa.pbo');
+    savePbo(current,[member('mission.sqm','"DRPortableDirect"'),member('replay\\actors.sqf','// replay actors'),
+        member('replay\\manifest.sqf',stamp(match[1]))]);
+    const currentDir = path.join(scratch,'stamp-current');
+    const quiet = run(tool,['replay',current,currentDir,'--node',whichNode()]);
+    const quietText = (quiet.stdout||'')+(quiet.stderr||'');
+    check(quiet.status===0, 'a current replay exited '+quiet.status+': '+quietText.slice(-400));
+    check(!/Replay runtime|carries no runtime revision/.test(quietText), 'a current replay printed a warning: '+quietText.slice(-400));
+    check(fs.existsSync(path.join(currentDir,path.basename(current))), 'a current replay was not installed');
+    const legacy = path.join(scratch,'CliLegacy.Tanoa.pbo');
+    savePbo(legacy,[member('mission.sqm','"DRPortableDirect"'),member('replay\\actors.sqf','// replay actors'),
+        member('replay\\manifest.sqf',stamp(null))]);
+    const legacyDir = path.join(scratch,'stamp-legacy');
+    const warned = run(tool,['replay',legacy,legacyDir,'--node',whichNode()]);
+    const warnedText = (warned.stdout||'')+(warned.stderr||'');
+    const sentence = 'This replay carries no runtime revision. This toolkit ships '+match[1]+'. Reconvert the log to play the current runtime.';
+    check(warned.status===0, 'a legacy replay exited '+warned.status+': '+warnedText.slice(-400));
+    check(warnedText.includes(sentence), 'a legacy replay printed no warning: '+warnedText.slice(-400));
+    check(warnedText.split('\n').filter(line=>line.indexOf('carries no runtime revision')>=0).length===1,
+        'a legacy replay printed more than one warning: '+warnedText.slice(-400));
+    check(fs.existsSync(path.join(legacyDir,path.basename(legacy))), 'a legacy replay was not installed');
+    console.log('PASS: a current replay installs quietly and a legacy one warns once and still installs.');
 }
 
 // One argument: --missions points at a temporary folder, so the detection path

@@ -47,6 +47,9 @@ namespace Bellum.Cli.Tests {
                 Case("a complete log carries no truncation",delegate { TruncationComplete(area); });
                 Case("selection takes a truncated log with a heartbeat",delegate { SelectionTruncated(area); });
                 Case("selection names a stale heartbeat instead of denying it",delegate { SelectionStaleHeartbeat(area); });
+                Case("a matching runtime revision prints no warning",delegate { RevisionMatch(area); });
+                Case("a different runtime revision names both values",delegate { RevisionDiffers(area); });
+                Case("an absent runtime revision names the toolkit",delegate { RevisionAbsent(area); });
             } finally {
                 string full=Path.GetFullPath(area);
                 string parent=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
@@ -269,6 +272,29 @@ namespace Bellum.Cli.Tests {
             File.WriteAllBytes(Path.Combine(logs,"newest.aar.gz"),new byte[]{31,139,8,0});
             Age(logs,"older.rpt",TimeSpan.FromMinutes(5));
             Check(Same(Selection.Resolve(logs),Path.Combine(logs,"older.rpt")),"a packed file was chosen");
+        }
+
+        // The runtime stamp is read from its constant, and the warning wording
+        // is fixed so the tool never reports a stale replay in two ways.
+        static void RevisionMatch(string area) {
+            Check(RuntimeRevision.Read("BRP_runtimeRevision = \"20261212.1\";")=="20261212.1","the constant was not read");
+            Check(RuntimeRevision.Read("// no constant here\n")==String.Empty,"an absent constant was not empty");
+            Check(RuntimeRevision.Warning("20261212.1","20261212.1")==null,
+                "a matching revision warned: "+RuntimeRevision.Warning("20261212.1","20261212.1"));
+        }
+
+        static void RevisionDiffers(string area) {
+            string warning=RuntimeRevision.Warning("20261212.1","20261211.3");
+            Check(warning=="Replay runtime 20261211.3 differs from this toolkit's 20261212.1. Reconvert the log to play the current runtime.",
+                "a different revision printed: "+warning);
+            Check(warning.IndexOf('\n')<0,"the warning is more than one line");
+        }
+
+        static void RevisionAbsent(string area) {
+            string warning=RuntimeRevision.Warning("20261212.1",String.Empty);
+            Check(warning=="This replay carries no runtime revision. This toolkit ships 20261212.1. Reconvert the log to play the current runtime.",
+                "an absent revision printed: "+warning);
+            Check(RuntimeRevision.Warning(String.Empty,"20261211.3")==null,"an unknown shipped revision warned");
         }
 
         // A synthetic manifest: Steam's own record of the install folder.

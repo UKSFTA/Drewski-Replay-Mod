@@ -91,6 +91,44 @@ function truncationFields(quality) {
     return {truncated:true, endedAtMs:quality.endedAtMs, reason:quality.reason};
 }
 
+// The manifest is one SQF array written by the exporter. Split it at top-level
+// commas only, so a warning string that holds a comma or a bracket stays one
+// field. A field keeps its source text; the revision is unquoted by the caller.
+function manifestFields(text) {
+    const body = String(text).trim();
+    if (body[0] !== '[' || body[body.length-1] !== ']') return [];
+    const fields = [];
+    let depth = 0, start = 1;
+    for (let i=1; i<body.length-1; i++) {
+        const c = body[i];
+        if (c === '"') {
+            i++;
+            while (i < body.length-1) {
+                if (body[i] === '"') {
+                    if (body[i+1] === '"') { i += 2; continue; }
+                    break;
+                }
+                i++;
+            }
+        } else if (c === '[') depth++;
+        else if (c === ']') depth--;
+        else if (c === ',' && depth === 0) { fields.push(body.slice(start, i)); start = i+1; }
+    }
+    fields.push(body.slice(start, body.length-1));
+    return fields.map(field => field.trim());
+}
+
+// The runtime revision the exporter appended as element 11, or empty for an
+// older manifest that holds no revision.
+function manifestRevision(file) {
+    if (!fs.existsSync(file)) return '';
+    const fields = manifestFields(fs.readFileSync(file, 'utf8'));
+    if (fields.length < 12) return '';
+    const field = fields[11];
+    if (field.length < 2 || field[0] !== '"' || field[field.length-1] !== '"') return '';
+    return field.slice(1, -1).replace(/""/g, '"');
+}
+
 function qualityWarnings(quality, messages, entities) {
     const warnings = [];
     const total = Number(entities);
@@ -119,6 +157,9 @@ async function build(rawMission, source, destination, staging, session) {
     const reportPath = path.join(destination,filename + '.json');
     if (fs.existsSync(reportPath)) throw new Error('A verification report already exists for ' + filename + '. Choose another destination.');
     const raw = path.join(rawMission,'replay');
+    // The exporter wrote the stamp into the manifest it owns; this is the only
+    // place the receipt needs it, so no second reader of version.sqf exists.
+    const runtimeRevision = manifestRevision(path.join(raw,'manifest.sqf'));
     const groups = Math.max(1,Math.ceil(report.durationMs/240000));
     await bakeGroups(raw,staging,groups);
     const entries = filesIn(raw,'replay\\').filter(e => /^replay\\(?:chunks\\|state-blocks\\|manifest\.sqf$|state-layouts\.sqf$|mission-objects\.sqf$|building-states\.sqf$)/.test(e.name));
@@ -174,12 +215,14 @@ async function build(rawMission, source, destination, staging, session) {
     receipt.terrain = report.world;
     receipt.session = session;
     receipt.durationMs = report.durationMs;
+    receipt.runtimeRevision = runtimeRevision;
     receipt.correctionStates = [...used].sort();
     receipt.originalPlaybackStates = [...recorded].filter(s => !used.has(s.toLowerCase())).sort();
     receipt.recordedGestures = [...gestures].sort();
     // A report is useful even when the selected destination only accepts PBOs; Arma ignores .json.
     fs.writeFileSync(reportPath, JSON.stringify(receipt,null,2) + '\n', {flag:'wx'});
     console.log('Verified ' + path.join(destination,filename) + ' (' + receipt.bytes.toLocaleString('en-US') + ' bytes)');
+    if (runtimeRevision) console.log('Runtime revision ' + runtimeRevision);
     const warnings = qualityWarnings(report.sourceQuality, report.warnings, report.entities);
     if (warnings.length) console.log('SOURCE_QUALITY_WARNING Round ' + session + ' - ' + warnings.join(', '));
     for (const warning of report.warnings || []) console.log('Recording note: ' + warning);

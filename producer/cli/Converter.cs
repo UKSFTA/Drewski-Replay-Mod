@@ -41,11 +41,14 @@ namespace Bellum.Cli {
                 }
                 Directory.CreateDirectory(destination);
                 string export=HostTools.Producer("export.cjs");
+                // The stamp travels inside the replay, so a stale replay can name itself.
+                string runtimeRevision=RuntimeRevision.Read(HostTools.ProducerText("runtime/replay/version.sqf"));
                 foreach (Round round in rounds) {
                     Console.Out.WriteLine("Exporting round "+round.Number.ToString(CultureInfo.InvariantCulture));
                     string stage=Path.Combine(job,"session-"+round.Number.ToString(CultureInfo.InvariantCulture));
                     var exporter=new MissionExporter();
                     exporter.RecoverDamagedRows=recover;
+                    exporter.RuntimeRevision=runtimeRevision;
                     exporter.Start(round.File,stage,String.Empty);
                     Wait(exporter);
                     string code=String.Format(CultureInfo.InvariantCulture,"{0}",round.Number);
