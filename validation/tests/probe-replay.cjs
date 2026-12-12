@@ -75,8 +75,8 @@ function row(result, check) {
     ok(result.pass, 'the healthy record passes');
     equal(result.code, 0, 'a pass returns 0');
     equal(result.rows.map(entry => entry.check),
-        ['replay start', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'frame gap',
-            'fallback', 'clock', 'log integrity'],
+        ['replay start', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'control',
+            'frame gap', 'fallback', 'clock', 'log integrity'],
         'the table holds every row in order');
     ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
 }
@@ -265,6 +265,37 @@ function maxGapOf(record) {
     ok(typeof checkout.revision === 'string', 'the checkout revision reads as a string');
     ok(checkout.absent === false || checkout.revision === '',
         'an absent version file is stated and does not throw');
+}
+
+// 9e. A lost focus is a control failure, and it is named as one.
+{
+    const text = healthy().map(entry => entry.text.replace(/^19:05:49 "/, '').replace(/"$/, ''));
+    const stamped = (lines) => lines.map((body, at) => ({ text: body, at: at * 1000 }));
+
+    const held = judge(parseLines(healthy()));
+    equal(row(held, 'control').ok, true, 'a run that held focus passes the control row');
+    ok(/held for the whole run/.test(row(held, 'control').measured), 'the control row states that focus held');
+
+    const lost = text.slice(0, 4).concat([
+        'DRPROBE|focus|0|5000',
+        'DRPROBE|state|focus=0|playing=1|loading=0|t=5000',
+        'DRPROBE|safety|control|5000',
+        'DRPROBE|stopping|control|5000'
+    ]);
+    const control = judge(parseLines(stamped(lost)));
+    equal(row(control, 'control').ok, false, 'a lost focus fails the control row');
+    ok(/CONTROL FAILURE/.test(row(control, 'control').measured), 'the row names it a control failure');
+    equal(row(control, 'safety').ok, false, 'the safety row still reports the end');
+    ok(/control/.test(row(control, 'safety').measured), 'the safety row names the control reason');
+    equal(control.code, 4, 'a control failure fails the run');
+
+    const regained = text.slice(0, 4).concat([
+        'DRPROBE|focus|0|5000',
+        'DRPROBE|focus|1|5000'
+    ]).concat(text.slice(4));
+    const recovered = judge(parseLines(stamped(regained)));
+    equal(row(recovered, 'control').ok, true, 'a focus loss that was regained passes the control row');
+    ok(/regained/.test(row(recovered, 'control').measured), 'the row states that focus was regained');
 }
 
 // 10. The command states 2 for an input it cannot read and 3 for a

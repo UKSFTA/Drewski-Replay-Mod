@@ -108,6 +108,8 @@ function parseLines(entries) {
         safety: null,
         stopping: null,
         fallbacks: [],
+        focus: [],
+        state: null,
         warm: null,
         unwarmed: [],
         cut: [],
@@ -166,6 +168,23 @@ function parseLines(entries) {
             if (replayMs !== null) {
                 mark = { replayMs, reason: fields[3] };
                 record.end = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'focus' && fields.length >= 4) {
+            const focused = number(fields[2]);
+            const replayMs = number(fields[3]);
+            if (focused !== null && replayMs !== null) {
+                mark = { focused, replayMs };
+                record.focus.push(Object.assign({ at }, mark));
+            }
+        } else if (kind === 'state' && fields.length >= 3) {
+            const state = {};
+            for (const part of fields.slice(2)) {
+                const eq = part.indexOf('=');
+                if (eq > 0) state[part.slice(0, eq)] = part.slice(eq + 1);
+            }
+            if (Object.keys(state).length !== 0) {
+                mark = state;
+                record.state = Object.assign({ at }, state);
             }
         } else if (kind === 'safety' && fields.length >= 4) {
             const replayMs = number(fields[3]);
@@ -297,6 +316,18 @@ function judge(record, options) {
         'absent',
         record.safety === null ? 'absent' : record.safety.reason + ' at ' + record.safety.replayMs + ' ms',
         record.safety === null);
+
+    const control = record.safety !== null && record.safety.reason === 'control';
+    const lost = record.focus.filter(mark => mark.focused === 0).length;
+    add('control',
+        'the client kept focus, or regained it',
+        control
+            ? 'CONTROL FAILURE: no focus from ' + (record.focus.length === 0 ? 'the start' : 'a focus loss')
+                + ' until the run ended at ' + record.safety.replayMs + ' ms'
+            : lost === 0
+                ? 'held for the whole run'
+                : lost + ' focus loss(es), regained, so the frozen time was not weighed',
+        !control);
 
     const gap = maxGap(record);
     add('frame gap',
@@ -830,6 +861,19 @@ function main(argv) {
         console.error('probe-replay: ' + path.basename(input) + ' is not a replay PBO: ' + error.message);
         return 2;
     }
+    // The bound comes from the replay's own manifest, the same member the copy
+    // carries, so a stated bound that cannot outlast the replay is refused
+    // before any client starts and never depends on the machine's state.
+    const durationMs = durationOf(input);
+    const minimum = boundFor(durationMs);
+    if (options.stated && options.timeout < minimum) {
+        console.error('probe-replay: the replay is ' + Math.round((durationMs || 0) / 1000)
+            + ' s and this run needs at least ' + minimum + ' s (the replay, '
+            + LOAD_ALLOWANCE + ' s to reach the first frame and ' + RUN_SLACK + ' s of slack); '
+            + 'state --timeout ' + minimum + ' or more');
+        return 2;
+    }
+
     const busy = clientRunning();
     if (busy.length !== 0) {
         console.error('probe-replay: a client is already running (' + busy.join(', ')
@@ -874,18 +918,6 @@ function main(argv) {
         const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'),
             options.settings, plan.ship);
 
-        // The bound comes from the copy's own manifest, element 3, so a stated
-        // bound that cannot outlast the replay is refused before the client
-        // starts and the end row is never lost to a short bound.
-        const durationMs = durationOf(mission);
-        const minimum = boundFor(durationMs);
-        if (options.stated && options.timeout < minimum) {
-            console.error('probe-replay: the replay is ' + Math.round((durationMs || 0) / 1000)
-                + ' s and this run needs at least ' + minimum + ' s (the replay, '
-                + LOAD_ALLOWANCE + ' s to reach the first frame and ' + RUN_SLACK + ' s of slack); '
-                + 'state --timeout ' + minimum + ' or more');
-            return outcome(2);
-        }
         bound = options.stated ? options.timeout : minimum;
 
         const cfg = path.join(area, 'autotest.cpp');
