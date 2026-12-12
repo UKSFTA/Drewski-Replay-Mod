@@ -676,7 +676,7 @@ function seekOf(text) {
 // exported before those fixes and the probe must weigh them as the repository
 // ships them. Every other runtime file stays as the archive holds it, because the
 // page layout of an older export is read only by the runtime of its own day.
-const SHIPPED = ['warmup.sqf', 'powertrain.sqf'];
+const SHIPPED = ['warmup.sqf', 'powertrain.sqf', 'bootstrap.sqf'];
 // A fidelity run needs the two files the sampler lives in. The archived replay
 // was exported before them, so the run ships both from this checkout; the gate
 // stays off in every other run.
