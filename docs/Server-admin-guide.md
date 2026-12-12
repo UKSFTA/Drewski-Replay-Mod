@@ -133,6 +133,10 @@ round, and a `.pbo.json` receipt beside each one. A cut-off log adds three field
 to the receipt: `truncated: true`, `endedAtMs` and `reason: "no-end-marker"`. A
 complete log adds none of them. A cut-off log also prints a
 `SOURCE_QUALITY_WARNING Round <n>` line that names the time the log ends.
+The receipt gains a `runtimeRevision` field, and the converter prints the same
+value as `Runtime revision <value>`. A replay carries its own copy of the viewer
+runtime. A playback fix in a later toolkit never reaches a replay that already
+exists. Reconvert the log to play the current runtime.
 Without `--out`, the replay and its receipt go into `replays` beside the log. The
 command above writes into `/srv/arma/logs/replays` and prints that path. If the
 tool cannot create the folder, it uses `./replays` and says so. Add
@@ -152,6 +156,24 @@ Linux client. Add `--missions <folder>` to choose another folder. The receipt
 reports the session, the terrain and the duration. Put the replay in
 `MPMissions` for server playback. `install-replay` is the old name and still
 works.
+`replay` also compares the runtime revision in the replay with the one in this
+toolkit. It prints one warning and still installs the replay when the two
+differ, or when the replay carries none. Read the warning, then reconvert the
+log to play the current runtime. A replay made with revision `20261212.1`
+against a toolkit at `20261212.2` prints this line:
+
+```
+Replay runtime 20261212.1 differs from this toolkit's 20261212.2. Reconvert the log to play the current runtime.
+```
+
+A replay that predates the stamp carries no revision, and the line states the
+toolkit's own value in place of the replay's:
+
+```
+This replay carries no runtime revision. This toolkit ships 20261212.2. Reconvert the log to play the current runtime.
+```
+
+A warning never changes the exit code. The warning goes to the error stream.
 
 ### 6. Test the whole pipeline
 
@@ -254,6 +276,7 @@ work and the effect cost.
 | `DREWSKI_MISSION_OBJECTS\|restored=<n>/<n>` | The viewer restored `<n>` of the recorded static mission objects. |
 | `DREWSKI_HIDDEN_TERRAIN\|restored=<n>\|missing=<n>` | The viewer hid `<n>` recorded terrain objects and did not find `<n>`. |
 | `DREWSKI_CREW\|faction=<faction>\|none` | No crew class matched the faction, so the viewer draws no crew. It writes the line once per faction. |
+| `DREWSKI_POWER\|class=<class>\|air=transform-driven\|engineController=off\|reason=native engine start crashes the client` | The viewer flies an aircraft by its recorded transform alone, with no native engine controller. Starting the engine on an aircraft whose pilot seat holds a recorded puppet crashes the client. The viewer writes the line once per class. |
 | `DREWSKI_MISSILES\|fallback=<ammo>` | A missile class has no model in the current mod set. |
 | `DREWSKI_MISSILES\|paths=<n>\|segments=<n>` | The viewer built its missile path table. It names the path count and the segment count. |
 | `DREWSKI_LAUNCHER_SMOKE\|missing=<class>` | The back-blast cloud class is absent, so the replay draws no launcher smoke. |
