@@ -49,6 +49,6 @@ HEMTT adds the project prefix to each PBO file name. The build produces `dr_br10
 
 `scripts/viewer-hashes.json` and `scripts/Install-Viewer.ps1` use the HEMTT file names. An upgrade moves the previous `<addon>.pbo` files and the old key into `@DrewskiReplayMod/.drewski-replay-backup-<timestamp>` before it installs. The game then loads one copy of each class.
 
-The release ZIP bytes are not reproducible because HEMTT stamps `meta.cpp` with a `timestamp`. The PBOs and `mod.cpp` are byte-stable, and they are what `scripts/viewer-hashes.json` pins.
+The release script packs the ZIP itself, because HEMTT stamps `meta.cpp` with the build time and gives every archive entry the build time. `scripts/Release-Archive.ps1` writes one timestamp from the pinned version, or from `SOURCE_DATE_EPOCH` when it is set, and one entry order and entry time. The script then builds the same source twice and fails the release if the PBO hashes or the ZIP hash differ. The PBOs and `mod.cpp` are also pinned in `scripts/viewer-hashes.json`.
 
 The Windows ZIP places the executable and start guide at its root. **viewer** contains the launcher mod, **docs** contains user instructions and notices, and **Support** holds the producer, recorder, scripts and Node runtime. The source tree keeps these components at the root for editing.
