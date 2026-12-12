@@ -41,6 +41,12 @@ namespace Bellum.Cli.Tests {
                 Case("a missing manifest keeps the shipped folder name",delegate { InstallDirMissing(area); });
                 Case("a malformed manifest falls back without throwing",delegate { InstallDirMalformed(area); });
                 Case("a library with a recorded install folder resolves",delegate { FindRenamedInstall(area); });
+                Case("a two-library list finds the game in the second",delegate { FindSecondLibrary(area); });
+                Case("an escaped library path is unescaped before the search",delegate { FindEscapedLibrary(area); });
+                Case("a root without a library list is still probed",delegate { FindMissingList(area); });
+                Case("a malformed library list is ignored",delegate { FindMalformedList(area); });
+                Case("a server install answers an archive-only search",delegate { FindServerInstall(area); });
+                Case("a miss names the roots and the absent list",delegate { FindMissMessage(area); });
                 Case("flatpak and snap roots appear only when they exist",delegate { SteamRootsPlatform(area); });
                 Case("a truncated log ends at its last heartbeat",delegate { TruncationEndsAtHeartbeat(area); });
                 Case("a log cut before any heartbeat keeps the fallback",delegate { TruncationWithoutHeartbeat(area); });
@@ -162,6 +168,107 @@ namespace Bellum.Cli.Tests {
             WithoutEnvironment(delegate {
                 Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{root})==Path.GetFullPath(game),"steam route lost");
             });
+        }
+
+        static void FindSecondLibrary(string area) {
+            string first=Path.Combine(area,"second-first");
+            Directory.CreateDirectory(Path.Combine(first,"steamapps"));
+            string second=Path.Combine(area,"second-second");
+            string game=MakeGame(Path.Combine(second,"steamapps","common"),"Arma 3","Addons",true);
+            string root=ListRoot(area,"second-root",Vdf(first,second));
+            WithoutEnvironment(delegate {
+                Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{root})==Path.GetFullPath(game),"the second library was not searched");
+            });
+        }
+
+        // A doubled backslash is the only escape Steam writes, so it must reach
+        // the search as one separator.
+        static void FindEscapedLibrary(string area) {
+            string library=Path.Combine(area,"esc\\lib");
+            string game=MakeGame(Path.Combine(library,"steamapps","common"),"Arma 3","Addons",true);
+            string root=ListRoot(area,"escaped-root",Vdf(library));
+            Check(GameLocator.Libraries(Vdf(library))[0]==library,"the escape was not undone");
+            Check(GameLocator.Candidates(null,Path.Combine(area,"bin"),new string[]{root}).Contains(game),"the escaped library is not a candidate: "+game);
+            if (OperatingSystem.IsWindows()) return; // A Windows folder name cannot hold a backslash.
+            WithoutEnvironment(delegate {
+                Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{root})==Path.GetFullPath(game),"an escaped library path was not searched");
+            });
+        }
+
+        static void FindMissingList(string area) {
+            string library=Path.Combine(area,"no-list");
+            string game=MakeGame(Path.Combine(library,"steamapps","common"),"Arma 3","Addons",true);
+            WithoutEnvironment(delegate {
+                Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{library})==Path.GetFullPath(game),"a root without a library list was not probed");
+            });
+        }
+
+        static void FindMalformedList(string area) {
+            string truncated="\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"";
+            string root=ListRoot(area,"malformed-root",truncated);
+            Check(GameLocator.Libraries(truncated).Count==0,"a truncated list yielded a path");
+            string body=Path.Combine(area,"malformed-body");
+            string game=MakeGame(Path.Combine(body,"steamapps","common"),"Arma 3","Addons",true);
+            File.WriteAllText(Path.Combine(body,"steamapps","libraryfolders.vdf"),"not a library list");
+            Check(GameLocator.Libraries("not a library list").Count==0,"garbage yielded a path");
+            WithoutEnvironment(delegate {
+                try {
+                    GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{root});
+                    throw new InvalidOperationException("a truncated list was accepted as a game route");
+                } catch (CliException error) {
+                    Check(error.Code==CliException.NotFound,"wrong exit code "+error.Code.ToString());
+                    Check(error.Message.IndexOf("Read ",StringComparison.Ordinal)>=0,"a readable list was not named: "+error.Message);
+                }
+                Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{body})==Path.GetFullPath(game),"a garbage list stopped the root probe");
+            });
+        }
+
+        static void FindServerInstall(string area) {
+            string library=Path.Combine(area,"server-library");
+            string server=MakeGame(Path.Combine(library,"steamapps","common"),GameLocator.ServerFolder,"Addons",true);
+            WithoutEnvironment(delegate {
+                Check(GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{library},true)==Path.GetFullPath(server),"the server package was not accepted for the archive");
+                try {
+                    GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{library},false);
+                    throw new InvalidOperationException("a server package answered a client search");
+                } catch (CliException error) {
+                    Check(error.Code==CliException.NotFound,"wrong exit code "+error.Code.ToString());
+                }
+            });
+        }
+
+        static void FindMissMessage(string area) {
+            string library=Path.Combine(area,"miss-library");
+            Directory.CreateDirectory(Path.Combine(library,"steamapps"));
+            WithoutEnvironment(delegate {
+                try {
+                    GameLocator.Find(null,Path.Combine(area,"bin"),new string[]{library});
+                    throw new InvalidOperationException("found a game that is not installed");
+                } catch (CliException error) {
+                    Check(error.Code==CliException.NotFound,"wrong exit code "+error.Code.ToString());
+                    Check(error.Message.IndexOf(library,StringComparison.Ordinal)>=0,"the root is not named: "+error.Message);
+                    Check(error.Message.IndexOf("Steam libraries: ",StringComparison.Ordinal)>=0,"the discovered library is not named: "+error.Message);
+                    Check(error.Message.IndexOf("No libraryfolders.vdf was readable",StringComparison.Ordinal)>=0,"the absent list is not named: "+error.Message);
+                    Check(error.Message.IndexOf('\n')<0,"the failure is more than one line: "+error.Message);
+                }
+            });
+        }
+
+        // A library list in Steam's own shape: numbered blocks, each with a path.
+        static string Vdf(params string[] libraries) {
+            var text=new StringBuilder("\"libraryfolders\"\n{\n");
+            for (int i=0;i<libraries.Length;i++)
+                text.Append("\t\"").Append(i.ToString(CultureInfo.InvariantCulture)).Append("\"\n\t{\n\t\t\"path\"\t\t\"")
+                    .Append(libraries[i].Replace("\\","\\\\")).Append("\"\n\t}\n");
+            text.Append("}\n");
+            return text.ToString();
+        }
+
+        static string ListRoot(string area,string name,string list) {
+            string root=Path.Combine(area,name);
+            Directory.CreateDirectory(Path.Combine(root,"steamapps"));
+            File.WriteAllText(Path.Combine(root,"steamapps","libraryfolders.vdf"),list);
+            return root;
         }
 
         static void FindNothing(string area) {
