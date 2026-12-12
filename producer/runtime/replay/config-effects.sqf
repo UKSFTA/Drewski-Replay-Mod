@@ -25,7 +25,8 @@ BRP_fnc_configExplosion={
         private _simulation=toLower getText (_x >> "simulation");
         if (_simulation=="particles" && {isClass (configFile >> "CfgCloudlets" >> _type)} && {[_type] call BR89_fnc_standaloneCloudlet} && {count BRP_fxTransient<120}) then {
             private _relative=getArray (_x >> "position");
-            if (count _relative!=3 || {_relative findIf {!(_x isEqualType 0)}>=0}) then {_relative=[0,0,0];};
+            // A width of three is tested first, so the type test never reads an empty array.
+            if (count _relative!=3 || {!(_relative isEqualTypeAll 0)}) then {_relative=[0,0,0];};
             private _ps="#particlesource" createVehicleLocal (ASLToAGL _pos);
             _ps setPosASL (_pos vectorAdd _relative);
             _ps setParticleClass _type;
