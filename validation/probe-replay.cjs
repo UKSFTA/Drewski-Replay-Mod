@@ -548,7 +548,11 @@ function judge(record, options) {
     add(gapName,
         'at most ' + ceiling + ' ms after the first second'
             + (forcedHeld ? ', outside the forced window' : ''),
-        forcedHeld && gap === null ? 'no frame outside the forced window' : gap === null ? 'no mark' : gap + ' ms',
+        (forcedHeld && gap === null ? 'no frame outside the forced window' : gap === null ? 'no mark' : gap + ' ms')
+            + (options === undefined || options.load === undefined ? ''
+                : ', ready ' + (options.load.readyMs === null ? 'never'
+                    : (options.load.readyMs / 1000).toFixed(1) + ' s after launch')
+                    + ', ' + options.load.others + ' other Arma process(es) at launch'),
         forcedHeld ? (gap === null || gap <= ceiling) : (gap !== null && gap <= ceiling));
 
     const allow = options !== undefined && options.fallback === 'allow';
@@ -675,6 +679,25 @@ function clientRunning() {
         for (const name of STEAM_GAME) {
             if (named.includes(name.toLowerCase())) found.push(pid + ' ' + name);
         }
+    }
+    return found;
+}
+
+// Every Arma process the kernel states by image, so a run can say what else
+// held the machine when it started: a frame gap is the replay's or the host's,
+// and the count is what tells them apart.
+function armaProcesses() {
+    const found = [];
+    for (const entry of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(entry)) continue;
+        let image;
+        try {
+            image = fs.readlinkSync('/proc/' + entry + '/exe');
+        } catch {
+            continue;
+        }
+        const name = path.basename(image).toLowerCase();
+        if (/^arma3(server)?(_x64)?(\.exe)?$/.test(name)) found.push(name);
     }
     return found;
 }
@@ -1755,6 +1778,7 @@ function main(argv) {    let options;
         console.log('  sound    ' + (options.sound ? 'on' : 'off (-nosound)'));
 
         const since = Date.now() - 2000;
+        const othersAtLaunch = armaProcesses().length;
         child = options.server
             ? launchServer({
                 world, mod: modArgument, profiles, missions: path.basename(missionDir),
@@ -1776,6 +1800,7 @@ function main(argv) {    let options;
         let honourEnd = false;
         let refused = '';
         let captures = 0;
+        let readyMs = null;
         const shots = [];
 
         while (true) {
@@ -1818,6 +1843,7 @@ function main(argv) {    let options;
                     if (line.includes('DRPROBE|ready|')) {
                         // The load allowance is a measurement, not a guess: this
                         // line is the time from launch to the first replay frame.
+                        if (readyMs === null) readyMs = at - started;
                         console.log('  load     ' + (at - started) + ' ms from launch to the ready mark');
                     }
                     const body = bodyOf(line) || '';
@@ -1849,6 +1875,7 @@ function main(argv) {    let options;
         const result = judge(record, {
             fallback: options.fallback, runtime: plan.text, seek: options.seek,
             play: options.play, duration: durationMs,
+            load: { readyMs, others: othersAtLaunch },
             openDisplay: options.openDisplay, openFor: options.openFor,
             wedge: report === null ? null : wedgeFacts(reportText),
             // A dedicated server runs no render loop, so the client's frame
