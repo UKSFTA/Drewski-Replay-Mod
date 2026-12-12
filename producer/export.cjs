@@ -10,6 +10,7 @@ const { exportEntries } = require('./portable/lib/direct.cjs');
 const { names, member, unpack } = require('./portable/lib/pbo-runtime.cjs');
 const { digest } = require('./portable/lib/sources.cjs');
 const { prepareData } = require('./portable/lib/prepare-data.cjs');
+const { revision } = require('./portable/lib/replay-manifest.cjs');
 const readFalls = require('./bake/falls.cjs');
 
 function filesIn(dir, prefix = '') {
@@ -91,44 +92,6 @@ function truncationFields(quality) {
     return {truncated:true, endedAtMs:quality.endedAtMs, reason:quality.reason};
 }
 
-// The manifest is one SQF array written by the exporter. Split it at top-level
-// commas only, so a warning string that holds a comma or a bracket stays one
-// field. A field keeps its source text; the revision is unquoted by the caller.
-function manifestFields(text) {
-    const body = String(text).trim();
-    if (body[0] !== '[' || body[body.length-1] !== ']') return [];
-    const fields = [];
-    let depth = 0, start = 1;
-    for (let i=1; i<body.length-1; i++) {
-        const c = body[i];
-        if (c === '"') {
-            i++;
-            while (i < body.length-1) {
-                if (body[i] === '"') {
-                    if (body[i+1] === '"') { i += 2; continue; }
-                    break;
-                }
-                i++;
-            }
-        } else if (c === '[') depth++;
-        else if (c === ']') depth--;
-        else if (c === ',' && depth === 0) { fields.push(body.slice(start, i)); start = i+1; }
-    }
-    fields.push(body.slice(start, body.length-1));
-    return fields.map(field => field.trim());
-}
-
-// The runtime revision the exporter appended as element 11, or empty for an
-// older manifest that holds no revision.
-function manifestRevision(file) {
-    if (!fs.existsSync(file)) return '';
-    const fields = manifestFields(fs.readFileSync(file, 'utf8'));
-    if (fields.length < 12) return '';
-    const field = fields[11];
-    if (field.length < 2 || field[0] !== '"' || field[field.length-1] !== '"') return '';
-    return field.slice(1, -1).replace(/""/g, '"');
-}
-
 function qualityWarnings(quality, messages, entities) {
     const warnings = [];
     const total = Number(entities);
@@ -159,7 +122,8 @@ async function build(rawMission, source, destination, staging, session) {
     const raw = path.join(rawMission,'replay');
     // The exporter wrote the stamp into the manifest it owns; this is the only
     // place the receipt needs it, so no second reader of version.sqf exists.
-    const runtimeRevision = manifestRevision(path.join(raw,'manifest.sqf'));
+    const manifestFile = path.join(raw,'manifest.sqf');
+    const runtimeRevision = fs.existsSync(manifestFile) ? revision(fs.readFileSync(manifestFile,'utf8')) : '';
     const groups = Math.max(1,Math.ceil(report.durationMs/240000));
     await bakeGroups(raw,staging,groups);
     const entries = filesIn(raw,'replay\\').filter(e => /^replay\\(?:chunks\\|state-blocks\\|manifest\.sqf$|state-layouts\.sqf$|mission-objects\.sqf$|building-states\.sqf$)/.test(e.name));
