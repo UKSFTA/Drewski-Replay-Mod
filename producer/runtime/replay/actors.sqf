@@ -639,18 +639,18 @@ BRP_envSettle=createHashMap;
 // watchdog would fight the model instead of another system's override.
 BRP_envBase=createHashMap;
 BRP_envDue=0;
-BRP_envLogDue=0;
-BRP_envLogCount=0;
-BRP_envLogName=""; BRP_envLogApplied=""; BRP_envLogEngine="";
+// One correction line per episode, at most one every ten seconds. An episode
+// opens when a first value is found off target and closes on a pass where every
+// value is back, so a fresh replacement reports again after a quiet pass.
+BRP_envReportDue=0;
+BRP_envReportAt=0;
+BRP_envReportCount=0;
+BRP_envReported=false;
 BRP_envExplained=false;
+
 BRP_envTolerance=0.01;
+
 BRP_envWindTolerance=0.5;
-// A difference this large is another system replacing the wind. The engine's
-// own weather model wanders with gusts by about a tenth of the vector, and a
-// recording that changes the wind every second makes the engine lag by about as
-// much again. A replacement is far larger, so the two are told apart by size:
-// any difference is put back, and only a large one is reported.
-BRP_envWindReport=1.5;
 
 BRP_fnc_envText={
     params ["_value"];
@@ -710,12 +710,12 @@ BRP_fnc_environmentFrame = {
     if (BRP_loading || {diag_tickTime<BRP_envDue} || {count BRP_envTarget==0}) exitWith {};
     BRP_envDue=diag_tickTime+1;
     private _now=diag_tickTime;
+    private _drifted=false;
     {
         _x params ["_name","_engine","_tolerance"];
         if (!(_name in BRP_envTarget) || {_now<(BRP_envSettle getOrDefault [_name,0])}) exitWith {};
         private _target=BRP_envTarget get _name;
         private _differ=false; private _applied=_target; private _shown=_engine;
-        private _report=true;
         if (_name=="wind") then {
             _engine=[_engine select 0,_engine select 1];
             _shown=_engine;
@@ -725,11 +725,7 @@ BRP_fnc_environmentFrame = {
                 BRP_envBase set ["wind",_engine];
             } else {
                 private _base=BRP_envBase get "wind";
-                private _shift=_engine distance2D _base;
-                _differ=_shift>_tolerance;
-                // Only a large difference is another system: the engine's own
-                // model and its lag after a recorded change are far smaller.
-                if (_differ && {_shift<=(BRP_envWindReport max (0.6*(sqrt (((_base select 0)^2)+((_base select 1)^2)))) )}) then {_report=false;};
+                _differ=(_engine distance2D _base)>_tolerance;
             };
         } else {
             if (_name=="fog") then {
@@ -762,13 +758,22 @@ BRP_fnc_environmentFrame = {
         BRP_envSettle set [_name,_now+1];
         // Rebase the wind at the next pass, after the reassert takes effect.
         if (_name=="wind") then {BRP_envBase deleteAt _name;};
-        if (!_report) exitWith {};
-        BRP_envLogCount=BRP_envLogCount+1;
-        if (BRP_envLogName=="") then {
-            BRP_envLogName=_name;
-            BRP_envLogApplied=[_applied] call BRP_fnc_envText;
-            BRP_envLogEngine=[_shown] call BRP_fnc_envText;
+        if (_drifted) exitWith {};
+        _drifted=true;
+        // A correction opens an episode. State the first one, and suppress the
+        // rest until a quiet pass closes the episode or ten seconds pass.
+        if (BRP_envReported || {_now<BRP_envReportDue}) exitWith {};
+        BRP_envReported=true;
+        BRP_envReportDue=_now+10;
+        BRP_envReportCount=BRP_envReportCount+1;
+        private _gap=0;
+        if (BRP_envReportAt>0) then {_gap=round (_now-BRP_envReportAt);};
+        BRP_envReportAt=_now;
+        if (!BRP_envExplained) then {
+            BRP_envExplained=true;
+            diag_log "DREWSKI_ENV|note=another system in this mission changed the environment; the viewer now reasserts the recorded values";
         };
+        diag_log format ["DREWSKI_ENV|drift=%1|applied=%2|engine=%3|gap=%4|count=%5",_name,[_applied] call BRP_fnc_envText,[_shown] call BRP_fnc_envText,_gap,BRP_envReportCount];
     } forEach [
         ["wind",wind,BRP_envWindTolerance],
         ["overcast",overcast,BRP_envTolerance],
@@ -777,16 +782,9 @@ BRP_fnc_environmentFrame = {
         ["waves",waves,BRP_envTolerance],
         ["lightnings",lightnings,BRP_envTolerance]
     ];
-    // One line per 30 seconds of drift, and one explanation before the first.
-    if (BRP_envLogName!="" && {_now>=BRP_envLogDue}) then {
-        if (!BRP_envExplained) then {
-            BRP_envExplained=true;
-            diag_log "DREWSKI_ENV|note=another system in this mission changed the environment; the viewer now reasserts the recorded values";
-        };
-        diag_log format ["DREWSKI_ENV|drift=%1|applied=%2|engine=%3|count=%4",BRP_envLogName,BRP_envLogApplied,BRP_envLogEngine,BRP_envLogCount];
-        BRP_envLogDue=_now+30;
-        BRP_envLogName=""; BRP_envLogApplied=""; BRP_envLogEngine=""; BRP_envLogCount=0;
-    };
+    // A pass with every value on target ends the episode, so a new replacement
+    // reports again.
+    if (!_drifted) then {BRP_envReported=false;};
 };
 BRP_fnc_renderActors = {
     call BRP_fnc_environmentFrame;

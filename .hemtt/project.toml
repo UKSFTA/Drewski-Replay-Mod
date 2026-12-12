@@ -13,6 +13,11 @@ git_hash = 0
 [hemtt.build]
 optional_mod_folders = false
 
+# The ZIP is packed by scripts/Release-Archive.ps1 with one fixed entry time and
+# one fixed entry order, so two builds of one source produce one ZIP hash.
+[hemtt.release]
+archive = false
+
 # L-C05 false positive: the computed DRTemplate states inherit the game state
 # amovpknlmstpsraswrfldnon. Arma resolves class names without case and the
 # generated text must stay byte-identical to the released addon.
