@@ -27,6 +27,27 @@ jobs:
             node --check $_.FullName
             if ($LASTEXITCODE -ne 0) { throw $_.FullName }
           }
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+      - name: Analyse every script
+        shell: pwsh
+        run: |
+          # The settings file states the four excluded naming rules and why.
+          $findings = Get-ChildItem -Recurse -Filter *.ps1 -File | ForEach-Object {
+            Invoke-ScriptAnalyzer -Path $_.FullName -Settings ./PSScriptAnalyzerSettings.psd1 -Severity Error,Warning
+          }
+          if ($findings) {
+            $findings | Format-Table RuleName,Severity,ScriptName,Line,Message -AutoSize | Out-String -Width 200 | Write-Output
+            throw "PSScriptAnalyzer reported $($findings.Count) finding(s)."
+          }
+          Write-Output 'PSScriptAnalyzer reported no warning or error.'
   decode-parity:
     runs-on: ${{ matrix.os }}
     strategy:
