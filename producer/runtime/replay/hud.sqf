@@ -1,3 +1,19 @@
+// Interface metrics. Arma sizes its own dialogs from one grid unit, so the HUD
+// is written in that unit instead of in bare screen fractions: one grid unit is
+// 1/25 of the safe zone height and 1/40 of its width.
+BRP_gridH = safeZoneH/25;
+BRP_gridW = safeZoneW/40;
+// A future user-tunable interface size would replace these five tiers, read
+// once here. Nothing else in the layout carries a size of its own.
+BRP_fontTimecode = 1.2;   // band timecode and title
+BRP_fontBody = 0.9;       // band body rows and buttons
+BRP_fontHeading = 1.4;    // panel headings
+BRP_fontPanel = 0.7;      // side panel rows and buttons
+BRP_fontGuide = 0.6;      // control guide, 18 rows in one column
+// The band is anchored to a fixed bottom line and measured in grid units, so it
+// keeps its proportion at every interface size and cannot pass the safe zone.
+BRP_uiBandHeight = 7.2;
+diag_log format ["Drewski Replay Mod interface: safeZone=%1x%2 grid=%3 band=%4",safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
 BRP_fnc_clock = {
     params ["_ms"];
     private _s=floor (_ms/1000); private _m=floor (_s/60); private _h=floor (_m/60);
@@ -19,30 +35,32 @@ BRP_fnc_zoomTimeline = {
 };
 BRP_fnc_buildHud = {
     params ["_display","_interactive"];
-    private _x=safeZoneX+0.035*safeZoneW; private _y=safeZoneY+0.80*safeZoneH; private _w=0.93*safeZoneW;
-    private _bg=_display ctrlCreate ["RscText",100]; _bg ctrlSetPosition [_x,_y,_w,0.16*safeZoneH]; _bg ctrlSetBackgroundColor [0.015,0.025,0.032,0.9]; _bg ctrlCommit 0;
-    private _title=_display ctrlCreate ["RscText",101]; _title ctrlSetPosition [_x+0.01,_y+0.005,_w-0.02,0.035*safeZoneH]; _title ctrlSetTextColor [0.7,0.88,0.89,1]; _title ctrlCommit 0;
+    // Every band position and font belongs to BRP_fnc_compactTimeline, which
+    // owns the band in grid units, so this function creates the controls and
+    // sets their text and colour only.
+    private _g=BRP_gridH; private _gw=BRP_gridW;
+    private _bg=_display ctrlCreate ["RscText",100]; _bg ctrlSetBackgroundColor [0.015,0.025,0.032,0.9];
+    private _title=_display ctrlCreate ["RscText",101]; _title ctrlSetTextColor [0.7,0.88,0.89,1];
     private _bar=_display ctrlCreate [if (_interactive) then {"RscXSliderH"} else {"RscProgress"},102];
-    _bar ctrlSetPosition [_x+0.01,_y+0.043*safeZoneH,_w-0.02,0.022*safeZoneH]; _bar ctrlCommit 0;
     if (_interactive) then {
         _bar ctrlAddEventHandler ["SliderPosChanged",{if (!(missionNamespace getVariable ["BRP_syncSlider",false])) then {[_this select 1] call BRP_fnc_seek;};}];
         _bar ctrlAddEventHandler ["MouseZChanged",{[if ((_this select 1)>0) then {0.5} else {2}] call BRP_fnc_zoomTimeline; true}];
     };
-    private _range=_display ctrlCreate ["RscText",105]; _range ctrlSetPosition [_x+0.01,_y+0.065*safeZoneH,_w-0.02,0.02*safeZoneH]; _range ctrlSetTextColor [0.5,0.65,0.68,1]; _range ctrlSetFontHeight (0.016*safeZoneH); _range ctrlCommit 0;
+    private _range=_display ctrlCreate ["RscText",105]; _range ctrlSetTextColor [0.5,0.65,0.68,1];
     _bar ctrlSetTooltip "Drag to move through the replay. The mouse wheel zooms the timeline around the playhead.";
-    private _help=_display ctrlCreate ["RscText",103]; _help ctrlSetPosition [_x+0.01,_y+0.085*safeZoneH,_w-0.02,0.021*safeZoneH]; _help ctrlSetTextColor [0.65,0.72,0.76,1]; _help ctrlSetText "Tab opens the replay menus and the controls guide."; _help ctrlCommit 0;
-    private _paused=_display ctrlCreate ["RscStructuredText",121]; _paused ctrlSetPosition [safeZoneX+0.36*safeZoneW,safeZoneY+0.42*safeZoneH,0.28*safeZoneW,0.09*safeZoneH]; _paused ctrlSetBackgroundColor [0.015,0.025,0.032,0.75]; _paused ctrlSetStructuredText parseText "<t align='center' shadow='2' size='2.6' color='#FFFFFF'>PAUSED</t>"; _paused ctrlCommit 0;
+    private _help=_display ctrlCreate ["RscText",103]; _help ctrlSetTextColor [0.65,0.72,0.76,1]; _help ctrlSetText "Tab menus | H opens the controls guide.";
+    private _paused=_display ctrlCreate ["RscStructuredText",121]; _paused ctrlSetPosition [safeZoneX+14.4*_gw,safeZoneY+10.5*_g,11.2*_gw,2.25*_g]; _paused ctrlSetBackgroundColor [0.015,0.025,0.032,0.75]; _paused ctrlSetStructuredText parseText "<t align='center' shadow='2' size='2.6' color='#FFFFFF'>PAUSED</t>"; _paused ctrlCommit 0;
     if (_interactive) then {
         {
             _x params ["_label","_action"];
             private _rateMenu=_forEachIndex==1;
             private _button=_display ctrlCreate [if (_rateMenu) then {"RscCombo"} else {"RscButton"},110+_forEachIndex];
-            _button ctrlSetText _label; _button ctrlSetPosition [safeZoneX+0.045*safeZoneW+_forEachIndex*0.13*safeZoneW,safeZoneY+0.913*safeZoneH,0.12*safeZoneW,0.032*safeZoneH];
+            _button ctrlSetText _label;
             if (_rateMenu) then {
                 {_button lbAdd _x;} forEach ["Speed 10%","Speed 25%","Speed 50%","Speed 1x","Speed 2x","Speed 4x"];
                 _button lbSetCurSel (BRP_rates find BRP_rate);
                 _button ctrlAddEventHandler ["LBSelChanged",{private _i=_this select 1; if (_i>=0 && {_i<count BRP_rates}) then {BRP_rate=BRP_rates select _i;};}];
-            } else {_button ctrlAddEventHandler ["ButtonClick",_action];}; _button ctrlCommit 0;
+            } else {_button ctrlAddEventHandler ["ButtonClick",_action];};
         } forEach [
             ["Play / pause",{[!BRP_playing] call BRP_fnc_pause;}],
             ["Playback rate",{}],
@@ -53,12 +71,12 @@ BRP_fnc_buildHud = {
             ["Hide [H]",{BRP_hud=false; closeDialog 0; call BRP_fnc_visibility;}]
         ];
     } else {
-        private _hint=_display ctrlCreate ["RscText",104]; _hint ctrlSetPosition [_x+0.01,_y+0.112*safeZoneH,_w-0.02,0.03*safeZoneH];
-        _hint ctrlSetText "Tab controls   |   Space play or pause   |   Arrows seek 15 s   |   M free camera   |   V night vision   |   H clean view"; _hint ctrlSetTextColor [0.9,0.76,0.5,1]; _hint ctrlCommit 0;
+        private _hint=_display ctrlCreate ["RscText",104];
+        _hint ctrlSetText "Tab menus | Space play | Arrows seek 15 s | M free camera | V night vision | H clean"; _hint ctrlSetTextColor [0.9,0.76,0.5,1];
     };
     if (_interactive) then {
         private _smoothing=_display ctrlCreate ["RscCombo",117];
-        {_smoothing lbAdd _x;} forEach ["Vehicles: Exact","Vehicles: Light · 0.2 s","Vehicles: Medium · 0.5 s","Vehicles: Heavy · 1 s"];
+        {_smoothing lbAdd _x;} forEach ["Vehicle: Exact","Vehicle: Light 0.2 s","Vehicle: Medium 0.5 s","Vehicle: Heavy 1 s"];
         _smoothing lbSetCurSel BRP_vehicleFilterMode;
         _smoothing ctrlAddEventHandler ["LBSelChanged",{BRP_vehicleFilterMode=(_this select 1) max 0 min 3;}];
         _smoothing ctrlSetTooltip "Vehicle motion only. Higher smoothing adds lag and rounds turns. Shots and events keep their original times. Exact is the most faithful.";
@@ -103,7 +121,7 @@ BRP_fnc_hudFrame = {
     if (DRC_mode in ["walk","gun"]) then {private _value=[([DRC_gunSpeed,DRC_walkSpeed] select (DRC_mode=="walk")),BRP_fovTarget,BRP_acceleration,BRP_smoothing] select (BRP_wheelMode-1);_cameraLabel=format ["%1  |  Wheel %2: %3 %4",DRC_label,BRP_wheelMode,_mode,_value toFixed 2];if (DRC_mode=="walk") then {_cameraLabel=_cameraLabel+format ["  |  %1 m",DRC_height toFixed 2]}};
     if (DRC_mode=="helmet") then {_cameraLabel=format ["%1  |  FOV %2",DRC_label,BRP_fovTarget toFixed 2]};
     (_d displayCtrl 101) ctrlSetText format ["Drewski Replay Mod   %1 / %2   |   %3  %4x   |   %5",[_cursor] call BRP_fnc_clock,[BRP_duration] call BRP_fnc_clock,if (BRP_seekTarget>=0) then {if (diag_tickTime<BRP_seekDeadline) then {"PREVIEW"} else {"SEEKING"}} else {if (BRP_loading) then {"LOADING"} else {if (BRP_playing) then {"PLAY"} else {"PAUSED"}}},BRP_rate,_cameraLabel + (missionNamespace getVariable ["DRM_pitchStatus",""])];
-    (_d displayCtrl 103) ctrlSetText ("F9 bullet lines | F10 grenade arcs | " + (if (BRD_on || BRS_on) then {"N next shot   |   B hold or release   |   M free camera   |   H clean image   |   Tab controls"} else {switch DRC_mode do {case "walk":{"WASD walk   |   Shift run   |   Q up   Z down   |   C helmet   |   M free"}; case "helmet":{"C helmet   |   K shoulder   |   G gun   |   J vehicle   |   M free"}; case "free":{"WASD move   |   Q Z up down   |   G gun   J vehicle   K shoulder   C helmet   |   RMB orbit"}; case "gun":{"WASD Q Z offset   |   Wheel: 1 speed  2 FOV  3 movement  4 look   |   G next   |   K shoulder   C helmet   |   M free"}; default {"WASD Q Z offset   |   Mouse aim   |   Wheel lens   |   J next   |   G gun   K shoulder   C helmet   |   M free"}}}));
+    (_d displayCtrl 103) ctrlSetText ("F9 bullets | F10 grenades | " + (if (BRD_on || BRS_on) then {"N next shot | B hold or release | M free | H clean | Tab menus"} else {switch DRC_mode do {case "walk":{"WASD walk | Shift run | Q up Z down | C helmet | M free"}; case "helmet":{"C helmet | K shoulder | G gun | J vehicle | M free"}; case "free":{"WASD move | Q Z up down | G gun J vehicle K shoulder C helmet | RMB orbit"}; case "gun":{"WASD Q Z offset | Wheel 1 speed 2 FOV 3 move 4 look | G next | K shoulder | M free"}; default {"WASD Q Z offset | Mouse aim | Wheel lens | J next | G gun K shoulder C helmet | M free"}}}));
     (_d displayCtrl 105) ctrlSetText format ["VISIBLE RANGE   %1  -  %2",[BRP_window select 0] call BRP_fnc_clock,[BRP_window select 1] call BRP_fnc_clock];
     if (BRP_cursor) then {
         (_d displayCtrl 110) ctrlSetText (if (BRP_playing) then {"Pause (Space)"} else {"Play (Space)"});
