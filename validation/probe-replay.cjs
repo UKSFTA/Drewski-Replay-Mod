@@ -1134,10 +1134,11 @@ function durationOf(input) {
 // Written when the profile folder is created, so a stated window size reaches
 // the file rather than the value the module held at load.
 function profileText(fullscreen) {
-    // A fullscreen client takes the display's mode, so the window size in this
-    // profile is not a request the game can ignore.
+    // Mode 2 is borderless windowed fullscreen, which is what the operator's own
+    // profile states and what gives a native 1920x1080. Modes 0 and 1 stay at
+    // 1024x768 under this prefix whatever the profile says.
     return 'language="English";\n'
-    + 'displayMode=' + (fullscreen ? 1 : 0) + ';\n'
+    + 'displayMode=' + (fullscreen ? 2 : 0) + ';\n'
     + 'winX=' + WINDOW.x + ';\n'
     + 'winY=' + WINDOW.y + ';\n'
     + 'winWidth=' + WINDOW.width + ';\n'
@@ -1678,9 +1679,6 @@ function parseArguments(argv) {
     if (options.openForStated && options.openDisplay === null) {
         throw new Absent('--open-for states how long a forced display stays open, so it needs --open-display');
     }
-    if (options.fullscreen && options.windowStated) {
-        throw new Absent('--fullscreen and --window are alternatives, and both are stated');
-    }
     return options;
 }
 
@@ -1916,7 +1914,7 @@ function main(argv) {    let options;
         console.log('  runtime  ' + plan.text);
         if (!options.server) {
             console.log('  display  ' + (options.fullscreen
-                ? 'fullscreen (the display mode)'
+                ? 'borderless fullscreen (displayMode=2) at ' + WINDOW.width + 'x' + WINDOW.height
                 : WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y));
         }
         console.log('  sound    ' + (options.sound ? 'on' : 'off (-nosound)'));
