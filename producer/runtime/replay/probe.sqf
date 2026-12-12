@@ -83,6 +83,11 @@ BRP_probeFrameEH = addMissionEventHandler ["EachFrame",{
             // frame ran.
             if (!BRP_probeStarted) then {
                 BRP_probeStarted=true;
+                // The replay's bootstrap is spawned and states its own defaults
+                // after init.sqf ends, so the pairs init.sqf wrote are applied
+                // once more here, after the bootstrap has run and before the
+                // first frame plays.
+                {missionNamespace setVariable [_x select 0, call compile (_x select 1)];} forEach (missionNamespace getVariable ["BRP_probeSettings",[]]);
                 if (!BRP_playing) then {[true] call BRP_fnc_pause;};
             };
             if (!isNil "BRP_time" && {BRP_time>0}) then {
@@ -94,6 +99,10 @@ BRP_probeFrameEH = addMissionEventHandler ["EachFrame",{
                 BRP_probeFocused=isGameFocused;
                 BRP_probeFocusAt=_now;
                 diag_log format ["DRPROBE|ready|%1|%2|%3|%4",round ((_now-BRP_probeStart)*1000),round BRP_duration,count BRP_actors,count BRV4_objects];
+                // The gates a run states as they are at the first frame, so a run
+                // that turned one off proves it: the bootstrap states its own
+                // defaults after the first lines of init.sqf have run.
+                diag_log format ["DREWSKI_PROBE_STATE|hud=%1|pool=%2",BRP_hud,missionNamespace getVariable ["BRP_pool",true]];
             };
         };
     } else {
