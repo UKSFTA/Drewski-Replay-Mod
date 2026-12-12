@@ -16,6 +16,26 @@ let failures = 0;
 function check(condition, message) {
     if (!condition) { failures++; console.error('FAIL: '+message); }
 }
+// The tool prints native separators and Windows ends its lines with CRLF, so a
+// printed path and a printed line are compared after both sides take one shape.
+function flat(value) {
+    return String(value === undefined || value === null ? '' : value).replace(/\\/g, '/');
+}
+function names(text, value) {
+    return flat(text).includes(flat(value));
+}
+// Win32 resolves a short 8.3 path, but the tool prints the long form, so every
+// expectation built from a short temp root failed a compare while every file
+// operation still worked. The scratch root is taken in its long form once.
+function tempRoot() {
+    let full = os.tmpdir();
+    try { full = fs.realpathSync.native(full); } catch (error) { full = path.resolve(full); }
+    // libuv drops the extended prefix itself; a host that keeps it must not print one.
+    return full.replace(/^\\\\\?\\/, '');
+}
+function firstLine(text) {
+    return String(text === undefined || text === null ? '' : text).split(/\r?\n/)[0];
+}
 function sha256(text) {
     return crypto.createHash('sha256').update(text).digest('hex');
 }
@@ -113,11 +133,11 @@ function main(argv) {
     }
     console.log('Tool: '+tool+' ('+fs.statSync(tool).mtime.toISOString()+')');
     const cliExtra = ['--binary', tool];
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(),'DrewskiCliTest-'));
+    const scratch = fs.mkdtempSync(path.join(tempRoot(),'DrewskiCliTest-'));
     try {
         return suite(tool, cliExtra, scratch, required);
     } finally {
-        if (path.dirname(scratch)!==path.resolve(os.tmpdir()) || !/^DrewskiCliTest-[\w-]+$/.test(path.basename(scratch))) throw new Error('Unexpected scratch path');
+        if (path.dirname(scratch)!==tempRoot() || !/^DrewskiCliTest-[\w-]+$/.test(path.basename(scratch))) throw new Error('Unexpected scratch path');
         fs.rmSync(scratch,{recursive:true,force:true});
     }
 }
@@ -163,7 +183,7 @@ function suite(tool, cliExtra, scratch, required) {
     check(bad.status===2, '--badflag exited '+bad.status+', expected 2');
     const missing = run(tool,['decode','--input',scratch+'/absent.rpt','--output',scratch+'/absent']);
     check(missing.status===3, 'a missing input exited '+missing.status+', expected 3');
-    check((missing.stderr||'').includes(scratch+'/absent.rpt'), 'a missing input did not name the path: '+missing.stderr);
+    check(names(missing.stderr, scratch+'/absent.rpt'), 'a missing input did not name the path: '+missing.stderr);
     fs.writeFileSync(scratch+'/truncated.rpt',fixture(true));
     const truncated = run(tool,['decode','--input',scratch+'/truncated.rpt','--output',scratch+'/truncated']);
     check(truncated.status===4, 'a truncated log exited '+truncated.status+', expected 4');
@@ -352,12 +372,12 @@ function installReplayDetected(tool, pbo, scratch) {
     const text = (detected.stdout||'')+(detected.stderr||'');
     check(detected.status===0, 'a one-argument install-replay exited '+detected.status+': '+text.slice(-400));
     check(fs.existsSync(path.join(missions,path.basename(pbo))), 'a one-argument install-replay copied nothing');
-    check((detected.stdout||'').includes(missions), 'the destination was not printed: '+(detected.stdout||''));
+    check(names(detected.stdout, missions), 'the destination was not printed: '+(detected.stdout||''));
     check(/@DrewskiReplayMod/.test(detected.stdout||''), 'the mod preset line was not printed');
     const absent = path.join(scratch,'absent-missions');
     const missing = run(tool,['install-replay',pbo,'--missions',absent,'--node',whichNode()]);
     check(missing.status===3, 'a missing --missions exited '+missing.status+', expected 3');
-    check((missing.stderr||'').includes(absent), 'the missing --missions path is not named: '+missing.stderr);
+    check(names(missing.stderr, absent), 'the missing --missions path is not named: '+missing.stderr);
     console.log('PASS: install-replay detects the missions folder and reports a missing override.');
 }
 
@@ -378,18 +398,18 @@ function surface(tool, scratch) {
     const legacy = run(tool,['install-replay',pbo,path.join(scratch,'replay-alias'),'--node',whichNode()]);
     const legacyText = (legacy.stdout||'')+(legacy.stderr||'');
     check(legacy.status===0, 'install-replay exited '+legacy.status+': '+legacyText.slice(-400));
-    check((legacy.stdout||'').split('\n')[0]==='install-replay is now replay.', 'install-replay printed no alias line: '+(legacy.stdout||'').slice(0,160));
+    check(firstLine(legacy.stdout)==='install-replay is now replay.', 'install-replay printed no alias line: '+(legacy.stdout||'').slice(0,160));
     check(fs.existsSync(path.join(scratch,'replay-alias',path.basename(pbo))), 'install-replay copied nothing');
     const fresh = path.join(scratch,'replay-new','nested');
     check(!fs.existsSync(fresh), 'the replay destination already exists');
     const created = run(tool,['replay',pbo,fresh,'--node',whichNode()]);
     check(created.status===0, 'replay exited '+created.status+': '+((created.stdout||'')+(created.stderr||'')).slice(-400));
     check(fs.existsSync(path.join(fresh,path.basename(pbo))), 'replay did not create the destination folder');
-    check((created.stdout||'').includes(fresh), 'replay did not print the folder it used: '+(created.stdout||''));
+    check(names(created.stdout, fresh), 'replay did not print the folder it used: '+(created.stdout||''));
     const both = run(tool,['replay',pbo,fresh,'--missions',path.join(scratch,'missions','Arma 3','Missions')]);
     const bothText = both.stderr||'';
     check(both.status===2, 'two destinations exited '+both.status+', expected 2');
-    check(bothText.includes(fresh) && bothText.includes('--missions'), 'the two destinations are not both named: '+bothText);
+    check(names(bothText, fresh) && bothText.includes('--missions'), 'the two destinations are not both named: '+bothText);
     check(/Quote a path that holds a space/.test(bothText), 'the quoting advice is missing: '+bothText);
     console.log('PASS: replay creates the destination, prints it and names both destinations.');
 }
@@ -472,9 +492,11 @@ function record(tool, scratch) {
         check(members.includes('bellum\\init.sqf'), 'the packed mission has no recorder payload');
         check(members.includes('init.sqf'), 'the packed mission has no init.sqf');
     }
-    const init = fs.readFileSync(path.join(mission,'init.sqf'),'utf8');
+    // The recorder copies the newline the mission already uses, which is CRLF on
+    // a Windows checkout, so both sides of this compare drop the carriage return.
+    const init = fs.readFileSync(path.join(mission,'init.sqf'),'utf8').replace(/\r\n/g,'\n');
     check(init.startsWith('// Drewski Replay Mod\n[] execVM "bellum\\init.sqf";\n'),
-        'record did not add the startup hook: '+init.slice(0,80));
+        'record did not add the startup hook: '+JSON.stringify(init.slice(0,80)));
     const backups = path.join(area,'.drewski-replay-backups','RecorderSmoke.VR');
     check(fs.existsSync(backups) && fs.readdirSync(backups).length===1, 'record wrote no backup folder');
     const again = run(tool,['record',mission,'--out',path.join(area,'out'),'--node',whichNode()]);

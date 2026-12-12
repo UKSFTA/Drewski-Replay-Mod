@@ -32,7 +32,9 @@ try {
     Expect (!(Test-Path -LiteralPath (Join-Path $vanilla 'bellum'))) 'RequireInstalled mutated a fresh mission'
     $null = & $install -MissionPath (Join-Path $vanilla 'mission.sqm')
     $null = & $install -MissionPath $vanilla -RequireInstalled
-    Expect ((Get-ChildItem -LiteralPath (Join-Path $vanilla 'bellum') -File).Count -eq 19) 'Payload incomplete'
+    $payloadDir = Join-Path (Join-Path (Split-Path $PSScriptRoot) 'payload') 'bellum'
+    $expected = (Get-ChildItem -LiteralPath $payloadDir -File).Count
+    Expect ((Get-ChildItem -LiteralPath (Join-Path $vanilla 'bellum') -File).Count -eq $expected) 'Payload incomplete'
     Expect (!(Test-Path -LiteralPath (Join-Path $vanilla 'description.ext'))) 'Invented a mission-wide policy'
     Expect ((& $install -MissionPath $vanilla | Out-String) -match 'already installed') 'Repeated install was not idempotent'
     $custom = Join-Path $vanilla 'bellum\config.sqf'
