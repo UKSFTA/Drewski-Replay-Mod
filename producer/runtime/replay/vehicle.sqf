@@ -31,7 +31,7 @@ BR109_fnc_control = {
             if (!isNull _pilot && {simulationEnabled _o} && {call BRP_fnc_transportLive}) then {
                 // An AI pilot otherwise retracts its gear again on the next frame.
                 private _raise=if (_from==_to) then {_goal>=0.5} else {_to>_from};
-                _pilot action [if (_raise) then {"LandGearUp"} else {"LandGear"},_o];
+                _pilot action [["LandGear", "LandGearUp"] select (_raise),_o];
             };
         };
     };

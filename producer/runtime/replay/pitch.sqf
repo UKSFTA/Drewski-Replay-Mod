@@ -133,7 +133,7 @@ BRP_fnc_animate={
         _drive=_oldDrive+(_goal-_oldGoal)+((_oldGoal-_achieved) max -20 min 20)*_gain;
     };
     _drive=_drive max -90 min 90;
-    _actor switchGesture [_poses select (if (_drive>=0) then {1} else {0}),_phase,sqrt (abs _drive/90),false];
+    _actor switchGesture [_poses select (parseNumber (_drive>=0)),_phase,sqrt (abs _drive/90),false];
     private _measured=[_actor,_weapon] call BR96_fnc_pitch;
     _actor setVariable ["BR96_controller",[_weapon,_goal,_drive,_measured,BRP_time]];
     _actor setVariable ["BR96_before",_before];

@@ -199,7 +199,7 @@ BRP_fnc_probeFrame={
             // is binary and makes a child with a new id, so it leaves 49 null.
             createDialog "RscDisplayInterrupt";
             private _probeId=findDisplay 49;
-            private _probeNull=if (isNull _probeId) then {1} else {0};
+            private _probeNull=parseNumber (isNull _probeId);
             private _probeIdd=if (_probeNull==0) then {ctrlIDD _probeId} else {-1};
             diag_log format ["DRPROBE|display|%1|%2",_probeNull,_probeIdd];
             diag_log format ["DRPROBE|forced|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
@@ -245,13 +245,13 @@ BRP_fnc_probeFrame={
             if (BRP_time>=BRP_duration) exitWith {call BRP_fnc_probeEnd;};
             while {!BRP_probeEnded && {BRP_time>=(BRP_probeOffset+(BRP_probeNext*1000))}} do {
                 [format ["t%1",BRP_probeNext]] call BRP_fnc_probeStep;
-                BRP_probeNext=BRP_probeNext+(if (BRP_probeNext==1) then {4} else {5});
+                BRP_probeNext=BRP_probeNext+([5, 4] select (BRP_probeNext==1));
             };
         };
     };
     if (BRP_probeReady && {BRP_probeSeekLanded} && {BRP_playing!=BRP_probePlaying}) then {
         BRP_probePlaying=BRP_playing;
-        [if (BRP_playing) then {"resume"} else {"pause"}] call BRP_fnc_probeStep;
+        [["pause", "resume"] select (BRP_playing)] call BRP_fnc_probeStep;
     };
 };
 BRP_probeFrameEH = addMissionEventHandler ["EachFrame",{call BRP_fnc_probeFrame;}];

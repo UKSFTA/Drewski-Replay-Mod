@@ -50,7 +50,7 @@ BR116_fnc_nativeBody={
     if (_index>0 && {_depth<5}) then {
         private _last=_rows select (_index-1);
         private _age=_time-(_cur select 0);
-        private _span=if (((_cur select 6) find "_amov")>=0 || {((_last select 6) find "_amov")>=0}) then {320} else {245};
+        private _span=[245, 320] select (((_cur select 6) find "_amov")>=0 || {((_last select 6) find "_amov")>=0});
         if (_age<_span && {abs ((_last select 1)-(_cur select 0))<=1}) then {
             private _u=(_age/_span) max 0 min 1;
             private _w=_u*_u*(3-2*_u);
@@ -103,7 +103,7 @@ BRP_fnc_animate={
         };
     } else {[_actor,_moves,_mi,_bodyTime] call BR116_fnc_nativeBody;};
     private _running=BRP_playing && {!BRP_loading || {BRP_streaming}};
-    _actor setAnimSpeedCoef (if (_running) then {BRP_rate} else {0});
+    _actor setAnimSpeedCoef ([0, BRP_rate] select (_running));
     private _gesture=toLower (_actor getVariable ["BRP_gesture",""]);
     private _ordinary=_gesture in ["","<none>"] || {_gesture find "_player">=0};
     if (_ordinary) then {

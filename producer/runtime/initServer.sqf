@@ -21,7 +21,7 @@ BR102_fnc_viewerSettings={
         _sky params ["_date","_cloud","_rain","_fog","_wind","_waves","_lightning","_snap"];
         if !(_date isEqualTypeParams [0,0,0,0,0] && {_fog isEqualType 0 || {_fog isEqualType [] && {_fog isEqualTypeParams [0,0,0]}}} && {_wind isEqualTypeParams [0,0]} && {_snap isEqualType true} && {[_cloud,_rain,_waves,_lightning] isEqualTypeParams [0,0,0,0]}) exitWith {};
         if (date isNotEqualTo _date) then {setDate _date;};
-        private _seconds=if (_snap) then {0} else {5};
+        private _seconds=[5, 0] select (_snap);
         _seconds setOvercast _cloud; if (_snap) then {forceWeatherChange;};
         _seconds setFog _fog; _seconds setRain _rain; setWind [_wind select 0,_wind select 1,true];
         _seconds setWaves _waves; _seconds setLightnings _lightning;

@@ -16,7 +16,7 @@ BRP_fnc_launcherSmoke={
     private _sim=toLower getText (_cfg >> "simulation");
     if (!(_sim in ["shotmissile","shotrocket","shotshell"]) && {getText (_cfg >> "muzzleEffect")!="BIS_fnc_effectFiredRocket"}) exitWith {};
     if (count BRP_lsActive>=32) exitWith {};
-    private _class=if ((toLower _ammo) find "nlaw">=0) then {"RocketBacksmokeNLAW"} else {"RocketBacksmokeRPG"};
+    private _class=["RocketBacksmokeRPG", "RocketBacksmokeNLAW"] select ((toLower _ammo) find "nlaw">=0);
     if (!isClass (configFile >> "CfgCloudlets" >> _class)) exitWith {
         if (!BRP_lsWarned) then {BRP_lsWarned=true; diag_log format ["DREWSKI_LAUNCHER_SMOKE|missing=%1",_class];};
     };

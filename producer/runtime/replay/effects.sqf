@@ -121,7 +121,7 @@ BRP_fnc_effectEvent={
             if (_muzzle=="" && {_roundClass!=""}) then {
                 private _options=getArray (_weaponCfg >> "muzzles");
                 {
-                    private _name=if (toLower _x=="this") then {_recorded} else {_x};
+                    private _name=[_x, _recorded] select (toLower _x=="this");
                     private _loaded=(weaponState [_host,_path,_recorded,_name]) param [3,""];
                     if (getText (configFile >> "CfgMagazines" >> _loaded >> "ammo")==_roundClass) exitWith {_muzzle=_name};
                 } forEach _options;
@@ -200,13 +200,13 @@ BRP_fnc_effectEvent={
             if (!isClass _cfg) then {_cfg=_base};
             private _items=if (_weapon==handgunWeapon _o) then {handgunItems _o} else {primaryWeaponItems _o};
             private _silenced=_r param [11,(_items param [0,""])!=""];
-            private _sound=_cfg >> (if (_silenced) then {"SilencedSound"} else {"StandardSound"});
+            private _sound=_cfg >> (["StandardSound", "SilencedSound"] select (_silenced));
             if (isClass _sound) then {_cfg=_sound;};
         };
     };
     private _sound=[_cfg] call BRP_fnc_soundSample;
     if (_sound!="" && {count BRP_fxSounds<64}) then {
-        private _handle=playSound3D [_sound,objNull,false,_pos,1,1,if (_blast) then {700} else {450},0,true];
+        private _handle=playSound3D [_sound,objNull,false,_pos,1,1,[450, 700] select (_blast),0,true];
         BRP_fxSounds pushBack [_handle,diag_tickTime+8];
     };
 };

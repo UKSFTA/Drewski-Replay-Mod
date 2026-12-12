@@ -17,7 +17,7 @@ BRP_fnc_missileClass={
         };
     } else {
         // A flight that began in an earlier chunk is named by its impact or blast.
-        private _at=if (_kind=="path") then {5} else {6};
+        private _at=[6, 5] select (_kind=="path");
         _ammo=_r param [_at,""];
     };
     // Legacy blast rows name the magazine instead of the ammunition.

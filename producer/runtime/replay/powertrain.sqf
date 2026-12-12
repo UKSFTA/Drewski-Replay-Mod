@@ -76,7 +76,7 @@ BRP_fnc_crewFallback={
     for "_i" from 0 to (count _base)-1 do {
         private _cfg=_base select _i;
         if (getNumber (_cfg >> "scope")==2 && {getText (_cfg >> "simulation")=="soldier"} && {getText (_cfg >> "faction")==_faction}) then {
-            private _score=(if (getNumber (_cfg >> "isUAV")==0) then {2} else {0}) + (if ((getArray (_cfg >> "weapons")) isEqualTo []) then {1} else {0});
+            private _score=([0, 2] select (getNumber (_cfg >> "isUAV")==0)) + (parseNumber ((getArray (_cfg >> "weapons")) isEqualTo []));
             if (_score>_bestScore) then {_best=configName _cfg; _bestScore=_score;};
         };
         if (_bestScore>=3) exitWith {};

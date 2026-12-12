@@ -43,7 +43,7 @@ DRC_fnc_footfalls={
     private _rate=if (_pace<1.65) then {(_rates select 0)*_pace/1.65} else {
         if (_pace<3.8) then {linearConversion [1.65,3.8,_pace,_rates select 0,_rates select 1,true]} else {linearConversion [3.8,6.3,_pace,_rates select 1,_rates select 2,true]}
     };
-    private _gait=if (DRC_height<1.17) then {3} else {if (_pace<2.15) then {0} else {if (_pace<4.95) then {1} else {2}}};
+    private _gait=if (DRC_height<1.17) then {3} else {if (_pace<2.15) then {0} else {[2, 1] select (_pace<4.95)}};
     (DRC_gaits select _gait) params ["_clip","_edges","_nativeRate"];
     _rate=_rate min (_rates select 2);
     DRC_boots setPosASL DRC_feet;
@@ -287,10 +287,10 @@ DRC_fnc_mode={
     };
     private _host=[_mode,_o] call DRC_fnc_host;
     if (([_mode,_host] call DRC_fnc_basis) isEqualTo []) exitWith {
-        BRP_navMessage=if (_mode=="vehicle") then {"Select a player in a vehicle, or select a vehicle."} else {"Select a player on foot who holds a weapon the camera can follow."};
+        BRP_navMessage=["Select a player on foot who holds a weapon the camera can follow.", "Select a player in a vehicle, or select a vehicle."] select (_mode=="vehicle");
         if (BRP_hud && {!BRP_cursor}) then {hintSilent BRP_navMessage}; false
     };
-    private _shots=if (_mode=="gun") then {DRC_gunShots} else {DRC_carShots};
+    private _shots=[DRC_carShots, DRC_gunShots] select (_mode=="gun");
     private _slot=if (DRC_mode==_mode && {DRC_subject==_id}) then {(DRC_slot+1) mod count _shots} else {0};
     call BRP_fnc_freeCamera;
     DRC_mode=_mode; DRC_subject=_id; DRC_slot=_slot; DRC_host=objNull; DRC_mountWaiting=false;

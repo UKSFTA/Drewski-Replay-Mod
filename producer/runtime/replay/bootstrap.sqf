@@ -87,7 +87,7 @@ BRP_seekAdvance = false; BRP_streaming=false;
 BRP_fnc_transportLive={BRP_playing && {(!BRP_loading || {BRP_streaming})} && {BRP_seekRequest<0 || {BRP_seekAdvance}}};
 BRP_prepared = []; BRP_prefetchFailed = -1;
 BRP_seekTarget=-1; BRP_seekDeadline=0; BRP_seekGeneration=0;
-BRP_fnc_cursorTime={if (BRP_seekTarget>=0) then {BRP_seekTarget} else {BRP_time}};
+BRP_fnc_cursorTime={[BRP_time, BRP_seekTarget] select (BRP_seekTarget>=0)};
 BRP_fnc_seek = {
     params ["_t",["_advance",false]];
     BRP_seekRequest=_t max 0 min BRP_duration; BRP_seekAdvance=_advance;
@@ -196,7 +196,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
     private _dt = (diag_deltaTime max 0) min 0.1; BRP_lastFrame = _frameStart;
     if (!BRP_running) exitWith {};
     private _audio=call BRP_fnc_transportLive;
-    if (_audio!=BRP_audioActive) then {0 fadeSound (if (_audio) then {BRP_soundVolume} else {0}); BRP_audioActive=_audio;};
+    if (_audio!=BRP_audioActive) then {0 fadeSound ([0, BRP_soundVolume] select (_audio)); BRP_audioActive=_audio;};
     // Playback holds its clock while the interrupt display is open or the client
     // has no focus, so a viewer who opens a menu gets a replay that waits. The
     // hold is bounded: a display nobody closes must not stop the replay for good,

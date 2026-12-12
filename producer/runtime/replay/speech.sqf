@@ -29,7 +29,7 @@ BRP_fnc_speech = {
     // A sentence name that is also a CfgSounds class is the only fallback.
     private _class = if (_playsFile || {_sentence == ""}) then {""} else {
         if (isClass (missionConfigFile >> "CfgSounds" >> _sentence)) then {_sentence} else {
-            if (isClass (configFile >> "CfgSounds" >> _sentence)) then {_sentence} else {""};
+            ["", _sentence] select (isClass (configFile >> "CfgSounds" >> _sentence));
         };
     };
     private _played = false;

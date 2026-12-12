@@ -81,7 +81,7 @@ while {BRP_running} do {
      _light setLightAmbient [0,0,0];_light setLightIntensity 0;
      _light setLightAttenuation [0,0,0,0.11111,54,96];
      _light setLightUseFlare true;_light setLightFlareSize 1.26;_light setLightFlareMaxDistance 400;
-     _light setLightDayLight true;_parts pushBack _light;_lights pushBack [_light,if (_side<0) then {0} else {1}];
+     _light setLightDayLight true;_parts pushBack _light;_lights pushBack [_light,parseNumber (_side>=0)];
      };
      };
     } forEach [-_spacing,_spacing];
@@ -105,9 +105,9 @@ while {BRP_running} do {
  private _active=if (_beat<0.11 || {_beat>=0.19 && {_beat<0.30}}) then {floor (_phase/0.6)} else {-1};
   private _shown=if ((_truck getVariable ["C2_patrolLightsOn",false])) then {_active} else {-1};
   if (_shown!=_previous) then {
-   {_x params ["_light","_side"];_light setLightIntensity (if (_side==_shown) then {1800} else {0});} forEach _lights;
+   {_x params ["_light","_side"];_light setLightIntensity ([0, 1800] select (_side==_shown));} forEach _lights;
    _x set [3,_shown];
   };
  } forEach _rigs;
- uiSleep (if (_rigs isEqualTo []) then {0.75} else {0.025});
+ uiSleep ([0.025, 0.75] select (_rigs isEqualTo []));
 };

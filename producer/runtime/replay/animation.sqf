@@ -164,7 +164,7 @@ BRP_fnc_gesturePose={
         };
         if (!_tail) then {if (isNil "_BR96ownsGesture" || {!_BR96ownsGesture}) then {_o switchGesture ["",0,1,false];}; _o setVariable ["BRP_gesturePose",[]];};
     };
-    private _root=if (isClass (configFile >> "CfgGesturesMale" >> "States" >> _gesture)) then {"CfgGesturesMale"} else {_moves};
+    private _root=[_moves, "CfgGesturesMale"] select (isClass (configFile >> "CfgGesturesMale" >> "States" >> _gesture));
     if (!isClass (configFile >> _root >> "States" >> _gesture)) exitWith {_o setVariable ["BRP_gesturePose",[]]; _o switchGesture ["",0,1,false];};
     private _gstart=_o getVariable ["BRP_gestureStart",BRP_time];
     private _gphase=[_o,_gesture,1,_root,_gstart,_a,_b,_f] call BRP_fnc_posePhase;

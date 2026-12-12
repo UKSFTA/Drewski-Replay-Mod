@@ -6,7 +6,7 @@ DRL_fnc_team={
     if (_value>=0) exitWith {_value};
     private _def=(BRP_context getOrDefault [_id,[]]) param [1,[]];
     private _side=_def param [6,0];
-    if (_side in [1,2]) then {_side} else {0}
+    [0, _side] select (_side in [1,2])
 };
 DRL_fnc_setTeam={
     params ["_id","_value"];

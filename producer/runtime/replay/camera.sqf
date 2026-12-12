@@ -117,7 +117,7 @@ BRP_fnc_cameraFrame = {
         if (BRP_keys getOrDefault [16,false]) then {_input=_input vectorAdd [0,0,1];};
         if (BRP_keys getOrDefault [44,false]) then {_input=_input vectorDiff [0,0,1];};
     };
-    private _speed=BRP_speed*(if (BRP_keys getOrDefault [42,false]) then {3} else {1});
+    private _speed=BRP_speed*([1, 3] select (BRP_keys getOrDefault [42,false]));
     if (vectorMagnitude _input>1) then {_input=vectorNormalized _input;};
     private _desired=_input vectorMultiply _speed;
     BRP_velocity=BRP_velocity vectorAdd ((_desired vectorDiff BRP_velocity) vectorMultiply (1-exp (-_dt/BRP_acceleration)));

@@ -11,7 +11,7 @@ BRP_fnc_drawHighlights={
             private _back=_head vectorDiff (_delta vectorMultiply (((BRP_time-_from) min 7)/(_until-_from)));
             drawLine3D [ASLToAGL _back,ASLToAGL _head,_tracer select 2];
         };
-        if ((if (_arc) then {BRP_arcLines} else {BRP_bulletLines}) && {BRP_time>=_from} && {BRP_time<_until+_tail}) then {
+        if (([BRP_bulletLines, BRP_arcLines] select (_arc)) && {BRP_time>=_from} && {BRP_time<_until+_tail}) then {
             private _dt=_until-_from;
             private _direction=_b vectorDiff _a;
             private _head=((BRP_time-_from)/_dt) min 1;

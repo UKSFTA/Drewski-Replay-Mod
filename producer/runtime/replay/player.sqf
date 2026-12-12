@@ -125,11 +125,11 @@ BRP_fnc_buildTraceIndex={
     private _add={
         params ["_from","_until","_a","_b","_arc",["_tracer",[]]];
         if (_until<=_from) exitWith {};
-        private _tail=if (_arc) then {1000} else {180};
+        private _tail=[180, 1000] select (_arc);
         private _first=floor ((_from max _start)/250);
         private _last=floor (((_until+_tail) min (_start+BRP_interval-1))/250);
         private _speed=(_a vectorDistance _b)*1000/(_until-_from);
-        private _fast=if (_arc) then {20} else {600}; private _medium=if (_arc) then {8} else {250};
+        private _fast=[600, 20] select (_arc); private _medium=[250, 8] select (_arc);
         private _color=if (_speed>=_fast) then {[0.2,1,0.3,0.95]} else {if (_speed>=_medium) then {[1,0.83,0.1,0.95]} else {[1,0.22,0.15,0.95]}};
         private _line=[_from,_until,[_a] call BRP_fnc_worldPosition,[_b] call BRP_fnc_worldPosition,_arc,_tail,_color,_tracer];
         for "_slot" from _first to _last do {
@@ -164,7 +164,7 @@ BRP_fnc_prepareChunk={
             private _vehicleRef=_refs param [4,-1];
             if (_vehicleRef>=0) then {_vehicleTracks set [_id,[[[_start,[_vehicleRef] call _payload]],0]];};
         } forEach _baseline;
-        private _stateAndEffects=if (_built) then {_other} else {_events};
+        private _stateAndEffects=[_events, _other] select (_built);
         // Associate sampled phases with their animation/gesture names before rendering.
         {
             private _v=[(_y select 3) select 0] call _payload;

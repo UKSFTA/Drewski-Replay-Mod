@@ -360,7 +360,7 @@ BRP_fnc_createActor = {
     // model is not a config class, so it is never pooled.
     private _steerClass = "BR118_" + _class;
     private _recordedSteering = !_man && {isClass (configFile >> "CfgVehicles" >> _steerClass)};
-    private _spawnClass = if (_recordedSteering) then {_steerClass} else {_class};
+    private _spawnClass = [_class, _steerClass] select (_recordedSteering);
     if (_known && {missionNamespace getVariable ["BRP_pool",true]}) then {_o = [_spawnClass,_pos] call BRP_fnc_poolAcquire;};
     private _fresh = isNull _o;
     if (_fresh) then {BRP_poolCreated=BRP_poolCreated+1;};
@@ -391,7 +391,7 @@ BRP_fnc_createActor = {
         if (isNull _o) then {_o = createVehicleLocal ["Land_VR_Block_01_F",ASLToAGL _pos,[],0,"CAN_COLLIDE"];};
         if !(_class in BRP_missing) then {
             BRP_missing pushBack _class;
-            diag_log format ["DREWSKI_FALLBACK|class=%1|model=%2",_class,if (_model=="") then {"none"} else {_model}];
+            diag_log format ["DREWSKI_FALLBACK|class=%1|model=%2",_class,[_model, "none"] select (_model=="")];
         };
     };
     if (isNull _o) exitWith {
@@ -408,7 +408,7 @@ BRP_fnc_createActor = {
         if (_y!=_o && {(_y isKindOf "CAManBase")!=_man}) then {
             _o disableCollisionWith _y;
             private _visual=if (_man) then {_y getVariable ["BRP_vehicleVisual",objNull]} else {_o getVariable ["BRP_vehicleVisual",objNull]};
-            private _person=if (_man) then {_o} else {_y};
+            private _person=[_y, _o] select (_man);
             if (!isNull _visual) then {_person disableCollisionWith _visual;};
         };
     } forEach BRP_actors;
@@ -438,7 +438,7 @@ BRP_fnc_syncNVG = {
     // does this; relink only when that class is not already mounted.
     if (!(_hmd in assignedItems _o)) then {_o linkItem _hmd;};
     if (_position in [0,1] && {currentVisionMode _o != _position}) then {
-        _o action [if (_position == 1) then {"NVGoggles"} else {"NVGogglesOff"},_o];
+        _o action [["NVGogglesOff", "NVGoggles"] select (_position == 1),_o];
     };
 };
 
@@ -475,8 +475,8 @@ BRP_fnc_visual = {
             [_o] call BRP_fnc_syncNVG;
             private _lights=[_v select 15,_v select 16];
             if (_lights isNotEqualTo (_o getVariable ["BRP_lights",[]])) then {
-                _o action [if (_v select 15) then {"GunLightOn"} else {"GunLightOff"},_o];
-                _o action [if (_v select 16) then {"IRLaserOn"} else {"IRLaserOff"},_o];
+                _o action [["GunLightOff", "GunLightOn"] select (_v select 15),_o];
+                _o action [["IRLaserOff", "IRLaserOn"] select (_v select 16),_o];
                 _o setVariable ["BRP_lights",_lights];
             };
         } else {
@@ -486,7 +486,7 @@ BRP_fnc_visual = {
                 ["alessio"] call BR89_fnc_startLampRig;
                 _o setVariable ["BR89_lastBeam",+_beam];
                 _o setVariable ["C2A_longBeams",_beam select 0];
-                _o setVariable ["C2_lightsUntil",if (_beam select 1) then {0} else {1e10}];
+                _o setVariable ["C2_lightsUntil",[1e10, 0] select (_beam select 1)];
                 _o animate ["lamp1",_beam select 2,true]; _o animate ["lamp2",_beam select 3,true];
             };
             private _tag=_v param [27,[]];
@@ -515,7 +515,7 @@ BRP_fnc_visual = {
         private _moves = getText (configOf _o >> "moves");
         if (_moves == "") then {_moves = "CfgMovesMaleSdr";};
         if (!isClass (configFile >> _moves >> "States" >> _anim)) then {
-            _anim=if (_dead || {count _v>=23 && {_v select 5}}) then {"Unconscious"} else {"AmovPercMstpSnonWnonDnon"};
+            _anim=["AmovPercMstpSnonWnonDnon", "Unconscious"] select (_dead || {count _v>=23 && {_v select 5}});
         };
         if (_anim!=(_o getVariable ["BRP_animation",""])) then {
             _o setVariable ["BRP_animation",_anim];
@@ -636,11 +636,11 @@ BRP_fnc_applyEnvironment = {
         _v set [3,BR91_weatherOverride select 2];
     };
     if (isMultiplayer && {!isServer}) then {
-        private _date=if (BRP_lightOverride) then {BRP_lightDate} else {BRP_recordedDate};
+        private _date=[BRP_recordedDate, BRP_lightDate] select (BRP_lightOverride);
         private _sky=[_date,(_v select 2)/1000,(_v select 4)/1000,_v select 3,_v select 5,(_v select 6)/1000,(_v select 7)/1000,_snap];
         [0,0,_sky] remoteExecCall ["BR102_fnc_viewerSettings",2];
     };
-    private _seconds=if (_snap) then {0} else {5};
+    private _seconds=[5, 0] select (_snap);
     if (_snap || {(_v select 2)!=(missionNamespace getVariable ["BRP_overcast",-1])}) then {
         _seconds setOvercast ((_v select 2)/1000);
         BRP_overcast=_v select 2;
@@ -671,7 +671,7 @@ BRP_fnc_renderActors = {
     // Membership changes invalidate this order; avoid sorting every display frame.
     if (isNil "BRP_renderOrder") then {
         BRP_renderOrder=[];
-        {if (!isNull _y) then {BRP_renderOrder pushBack [if (_y isKindOf "CAManBase") then {1} else {0},_x,_y];};} forEach BRP_actors;
+        {if (!isNull _y) then {BRP_renderOrder pushBack [parseNumber (_y isKindOf "CAManBase"),_x,_y];};} forEach BRP_actors;
         BRP_renderOrder sort true; BR102_due=-1;
     };
     call BR102_fnc_refreshRange;
@@ -697,7 +697,7 @@ BRP_fnc_renderActors = {
             private _closeSq=(_detailDistance*0.35)^2;
             private _d2=_x select 3;
             if (_d2>_detailSq) then {private _aimSlot=floor (_now*12+(_id mod 6)/6); _updateAim=_aimSlot!=(_o getVariable ["BRV46_aimSlot",-1]); if (_updateAim) then {_o setVariable ["BRV46_aimSlot",_aimSlot]};};
-            private _hz=if (_d2<=_closeSq) then {0} else {if (_d2<=_detailSq) then {20} else {if (_d2<=4*_detailSq) then {12} else {8}}};
+            private _hz=if (_d2<=_closeSq) then {0} else {if (_d2<=_detailSq) then {20} else {[8, 12] select (_d2<=4*_detailSq)}};
             private _signature=[_o getVariable ["BRP_animation",""],_o getVariable ["BRP_gesture",""],_o getVariable ["BRP_animationStart",-1],_o getVariable ["BRP_gestureStart",-1],_o getVariable ["BRP_dead",false],_o getVariable ["BRV42_down",false],objectParent _o,BRP_rate];
             private _slot=if (_hz==0) then {-1} else {floor (_now*_hz+(_id mod 12)/12)};
             _updatePose=_hz==0 || {_slot!=(_o getVariable ["BR102_detailSlot",-2])} || {(_signature isNotEqualTo (_o getVariable ["BRV46_poseSignature",[]]))};
@@ -788,7 +788,7 @@ BRP_fnc_renderActors = {
             private _path=_mount unitTurret _o;
             if (!(_o getVariable ["BRP_dead",false]) && {count _path>0} && {_path select 0>=0} ) then {
                 private _visual=[((BRP_context get _id) select 3) select 0] call BRP_fnc_payload;
-                private _field=if (count _visual>27) then {9} else {7};
+                private _field=[7, 9] select (count _visual>27);
                 private _left=_a param [_field,_a select 7];
                 private _right=_b param [_field,_left];
                 [_o,_mount,_left vectorAdd ((_right vectorDiff _left) vectorMultiply _f)] call BRP_fnc_turretPose;

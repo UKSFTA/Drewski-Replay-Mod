@@ -41,7 +41,7 @@ BR102_fnc_refreshRange={
         private _d2=_pos distanceSqr _cam;
         private _asleep=_o getVariable ["BR102_asleep",false];
         // Wake before the visibility edge, sleep slightly farther out to avoid chatter.
-        private _guard=if (_asleep) then {50} else {100};
+        private _guard=[100, 50] select (_asleep);
         private _limit=_radius+_guard;
         if (_d2>_limit*_limit && {!(_id in _pinned)} && {_hostId<0 || {!(_hostId in _pinned)}}) then {
             if (!_asleep) then {

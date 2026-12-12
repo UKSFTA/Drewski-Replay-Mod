@@ -87,7 +87,7 @@ BRP_seekAdvance = false; BRP_streaming=false;
 BRP_fnc_transportLive={BRP_playing && {(!BRP_loading || {BRP_streaming})} && {BRP_seekRequest<0 || {BRP_seekAdvance}}};
 BRP_prepared = []; BRP_prefetchFailed = -1;
 BRP_seekTarget=-1; BRP_seekDeadline=0; BRP_seekGeneration=0;
-BRP_fnc_cursorTime={if (BRP_seekTarget>=0) then {BRP_seekTarget} else {BRP_time}};
+BRP_fnc_cursorTime={[BRP_time, BRP_seekTarget] select (BRP_seekTarget>=0)};
 BRP_fnc_seek = {
     params ["_t",["_advance",false]];
     BRP_seekRequest=_t max 0 min BRP_duration; BRP_seekAdvance=_advance;

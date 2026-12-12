@@ -65,7 +65,7 @@ while {BRP_running} do {
   if (!isNull _light) then {
    private _on=_path in (_heli getVariable ["BR89_lit",[]]);
    _light setLightColor [1,0,0];
-   _light setLightIntensity (if (_on) then {7500} else {0});
+   _light setLightIntensity ([0, 7500] select (_on));
   };
  } forEach _mounts;
  _mounts=_mounts select {alive (_x select 0)};
