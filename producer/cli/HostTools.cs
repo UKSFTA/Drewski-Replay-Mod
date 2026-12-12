@@ -29,6 +29,15 @@ namespace Bellum.Cli {
             return Path.GetDirectoryName(Producer("export.cjs"));
         }
 
+        // A runtime file the tool ships. Missing or unreadable yields empty
+        // text, so a stale-replay warning never becomes a refusal.
+        public static string ProducerText(string relative) {
+            try { return File.ReadAllText(Producer(relative)); }
+            catch (CliException) { return String.Empty; }
+            catch (IOException) { return String.Empty; }
+            catch (UnauthorizedAccessException) { return String.Empty; }
+        }
+
         public static string Scripts(string name) {
             string producer=ProducerDirectory();
             string scripts=Path.Combine(Path.GetDirectoryName(producer),"scripts");

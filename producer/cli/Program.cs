@@ -168,12 +168,32 @@ Advanced:
                 throw new CliException(Usage,"You named two destinations: "+positional[1]+" (positional) and "+missions+" (--missions). Quote a path that holds a space.");
             string destination=positional.Count==2 ? Path.GetFullPath(positional[1]) : Missions.Find(missions);
             Directory.CreateDirectory(destination);
+            // A replay carries its own runtime copy. Say so when that copy is
+            // older than this toolkit, then install anyway: the warning never
+            // changes the exit code.
+            string warning=RuntimeRevision.Warning(
+                RuntimeRevision.Read(HostTools.ProducerText("runtime/replay/version.sqf")),
+                EmbeddedRuntime(positional[0],node));
+            if (warning!=null) Console.Error.WriteLine(warning);
             int code=Packer.Run("install",positional[0],destination,node);
             if (code==CliException.Success) {
                 Console.Out.WriteLine("Replay folder: "+destination);
                 Console.Out.WriteLine("Enable @DrewskiReplayMod in the Arma 3 Launcher with the mod preset from the round. Then open Singleplayer > Scenarios.");
             }
             return code;
+        }
+
+        // The revision a replay PBO carries. The packer is the only PBO reader,
+        // so the script states it. Any failure yields empty: install reports
+        // the real fault.
+        static string EmbeddedRuntime(string pbo,string node) {
+            if (!File.Exists(pbo)) return String.Empty;
+            try {
+                int exitCode;
+                string output=HostTools.Capture(HostTools.Node(node),
+                    new string[]{HostTools.Scripts("mission-files.cjs"),"revision",Path.GetFullPath(pbo)},out exitCode);
+                return exitCode==0 ? output.Trim() : String.Empty;
+            } catch (CliException) { return String.Empty; }
         }
 
         static int PackCommand(string[] args,string mode) {

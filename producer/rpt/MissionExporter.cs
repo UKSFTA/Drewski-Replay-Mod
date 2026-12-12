@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 namespace Bellum {
 public sealed partial class MissionExporter {
     public bool RecoverDamagedRows;
+    public string RuntimeRevision="";
     readonly ReplayConverter.Damage damageRows=new ReplayConverter.Damage();
     public volatile string Stage="Preparing";
     public volatile int Percent;
@@ -411,7 +412,10 @@ public sealed partial class MissionExporter {
             if(classes.Count==0)throw new FormatException("No playable entity definitions");
             Stage="Writing standalone mission";
             object[] start=origin??new object[]{100,100,10};
-            Data(Path.Combine(temp,"replay","manifest.sqf"),new object[]{1,world,mission,duration,Interval,chunks,classes.OrderBy(s=>s).ToArray(),start,warnings.ToArray(),rich.Count>0,positionReference});
+            var manifest=new List<object>{1,world,mission,duration,Interval,chunks,classes.OrderBy(s=>s).ToArray(),start,warnings.ToArray(),rich.Count>0,positionReference};
+            // Appended, never renumbered: a reader of fields 0 to 10 is unaffected.
+            if(!String.IsNullOrEmpty(RuntimeRevision))manifest.Add(RuntimeRevision);
+            Data(Path.Combine(temp,"replay","manifest.sqf"),manifest.ToArray());
             File.WriteAllText(Path.Combine(temp,"export-report.json"),FastReplayJson.Write(new Dictionary<string,object>{{"source",Path.GetFileName(input)},{"world",world},{"mission",mission},{"utc",recordedUtc},{"durationMs",duration},{"chunks",chunks},{"states",stateCount},{"internedStateEvents",stateInternHits},{"entities",definitions.Count},{"richEntities",rich.Count},{"warnings",warnings},{"sourceQuality",quality},{"ignoredProjectileRecords",unsupportedProjectiles},{"combatEffects",combatEffects},{"grenadePaths",grenadePaths}}),new UTF8Encoding(false));
             // Only this job's verified private spool is removed, never input files.
             if(Path.GetFullPath(spool)!=Path.Combine(Path.GetFullPath(temp),"work"))throw new IOException("Invalid work path");

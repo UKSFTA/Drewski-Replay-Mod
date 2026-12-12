@@ -83,6 +83,52 @@ async function pack(source,temp,hook) {
   }
   console.log('Packed '+files.length+' mission files.');
 }
+// The manifest is one SQF array written by the exporter. Split it at top-level
+// commas only, so a warning string that holds a comma or a bracket stays one
+// field.
+function manifestFields(text) {
+  const body = String(text).trim();
+  if (body[0] !== '[' || body[body.length-1] !== ']') return [];
+  const fields = [];
+  let depth = 0, start = 1;
+  for (let i=1; i<body.length-1; i++) {
+    const c = body[i];
+    if (c === '"') {
+      i++;
+      while (i < body.length-1) {
+        if (body[i] === '"') {
+          if (body[i+1] === '"') { i += 2; continue; }
+          break;
+        }
+        i++;
+      }
+    } else if (c === '[') depth++;
+    else if (c === ']') depth--;
+    else if (c === ',' && depth === 0) { fields.push(body.slice(start, i)); start = i+1; }
+  }
+  fields.push(body.slice(start, body.length-1));
+  return fields.map(field => field.trim());
+}
+// The revision a replay carries. The manifest element wins because it is the
+// value the exporter stamped; a replay packed without one falls back to the
+// runtime copy it ships. Empty means the replay names no revision.
+function embeddedRevision(items) {
+  const manifest = items.find(e=>e.name.toLowerCase()==='replay\\manifest.sqf');
+  if (manifest) {
+    const fields = manifestFields(unpack(manifest).toString('utf8'));
+    if (fields.length >= 12) {
+      const field = fields[11];
+      if (field.length >= 2 && field[0] === '"' && field[field.length-1] === '"')
+        return field.slice(1, -1).replace(/""/g, '"');
+    }
+  }
+  const version = items.find(e=>e.name.toLowerCase()==='replay\\version.sqf');
+  if (version) {
+    const match = /BRP_runtimeRevision\s*=\s*"([^"\s]*)"/.exec(unpack(version).toString('utf8'));
+    if (match) return match[1];
+  }
+  return '';
+}
 function validateReplay(file){
   const size=fs.statSync(file).size;
   if(size>300*1024*1024)throw Error('This file exceeds the portable viewer export limit of 300 MiB.');
@@ -134,6 +180,15 @@ async function expand(file, directory) {
   console.log('Unpacked '+items.length+' mission files.');
 }
 async function main([mode, input, directory]) {
+  if(mode==='revision'){
+    if(!input)throw Error('Expected revision with a replay PBO.');
+    const file=await fs.promises.realpath(input);
+    if(!(await fs.promises.stat(file)).isFile())throw Error('Choose a mission PBO. Not found: '+file);
+    // One line, empty when the replay carries none. This reads only: it does
+    // not validate the replay and it does not install.
+    console.log(embeddedRevision(openPbo(file)));
+    return;
+  }
   if(mode==='expand'){
     if(!input||!directory)throw Error('Expected expand with a mission PBO and a destination folder.');
     const file=await fs.promises.realpath(input);
