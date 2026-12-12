@@ -1,0 +1,173 @@
+'use strict';
+// Checks the replay probe's marker parser and its verdict against synthetic
+// reports, and the two exit codes the command states for an input it cannot
+// use. No Arma install, no display and no network.
+// Usage: node validation/tests/probe-replay.cjs
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { parseLines, parseText, judge, FRAME_CEILING_MS, CLOCK_SHARE } = require('../probe-replay.cjs');
+
+const script = path.join(__dirname, '..', 'probe-replay.cjs');
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-replay-test-'));
+let checks = 0;
+
+function ok(condition, what) {
+    checks += 1;
+    assert.equal(Boolean(condition), true, what);
+}
+
+function equal(actual, expected, what) {
+    checks += 1;
+    assert.deepEqual(actual, expected, what);
+}
+
+// A report quotes the string the mission logs and numbers the line first.
+function line(body, at) {
+    return { text: '19:05:49 "' + body + '"', at };
+}
+
+// One healthy run: the marks, no fallback, and a clock that keeps pace with
+// the wall time it was read at.
+function healthy(duration) {
+    const end = duration === undefined ? 87788 : duration;
+    return [
+        line('DRPROBE|limit|208|15|' + end, 500),
+        line('DRPROBE|ready|1200|' + end + '|6|0', 1000),
+        line('DRPROBE|step|t1|1000|60|40', 2000),
+        line('DRPROBE|step|t5|5000|60|62', 6000),
+        line('DRPROBE|step|t10|10000|60|58', 11000),
+        line('DRPROBE|end|' + end + '|duration', 1000 + end),
+        line('DRPROBE|stopping|duration|' + end, 1000 + end)
+    ];
+}
+
+function row(result, check) {
+    const found = result.rows.find(entry => entry.check === check);
+    ok(found !== undefined, 'a row named ' + check);
+    return found;
+}
+
+// 1. The healthy record parses and passes with the codes the run states.
+{
+    const record = parseText(healthy().map(entry => entry.text).join('\r\n'), 1);
+    ok(record.ready !== null, 'the ready mark parses');
+    ok(record.ready.actors === 6 && record.ready.entities === 0, 'the ready mark states its counts');
+    equal(record.steps.map(step => step.name), ['t1', 't5', 't10'], 'the three marks parse in order');
+    ok(record.end !== null && record.end.reason === 'duration', 'the end mark parses');
+    ok(record.safety === null, 'a healthy record states no safety');
+    equal(record.cut, [], 'a healthy record cuts no marker');
+}
+
+// 2. The stamped record passes, and the table states every row.
+{
+    const result = judge(parseLines(healthy()));
+    ok(result.pass, 'the healthy record passes');
+    equal(result.code, 0, 'a pass returns 0');
+    equal(result.rows.map(entry => entry.check),
+        ['replay start', 'marks', 'replay end', 'safety', 'frame gap', 'fallback', 'clock', 'log integrity'],
+        'the table holds every row in order');
+    ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
+}
+
+// 3. The ceiling is the stated one, and a gap above it fails.
+{
+    const fast = healthy();
+    const result = judge(parseLines(fast));
+    ok(row(result, 'frame gap').ok, 'the measured gap of the healthy record is under the ceiling');
+    equal(maxGapOf(parseLines(fast)), 62, 'the largest gap is the one the marks state');
+    const slow = healthy().map(entry => entry.text.replace('|58', '|' + (FRAME_CEILING_MS + 1)));
+    const failed = judge(parseText(slow.join('\r\n'), 1));
+    equal(row(failed, 'frame gap').ok, false, 'a gap above the ceiling fails');
+    equal(failed.code, 4, 'a failed row returns 4');
+    ok(!failed.pass, 'a failed row fails the probe');
+}
+
+function maxGapOf(record) {
+    return record.steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
+}
+
+// 4. A safety mark is never a pass, even with an end mark behind it.
+{
+    const lines = healthy().map(entry => entry.text);
+    lines.push('19:07:00 "DRPROBE|safety|stall|32000"');
+    const result = judge(parseText(lines.join('\r\n'), 1));
+    equal(row(result, 'safety').ok, false, 'a safety mark fails the safety row');
+    equal(result.code, 4, 'a safety end returns 4');
+}
+
+// 5. A replay that reached no end fails the end row.
+{
+    const lines = healthy().map(entry => entry.text).filter(text => !text.includes('|end|'));
+    const result = judge(parseText(lines.join('\r\n'), 1));
+    equal(row(result, 'replay end').ok, false, 'a record with no end fails');
+    equal(row(result, 'clock').ok, false, 'a record with no end states no clock');
+    equal(result.code, 4, 'a missing end returns 4');
+}
+
+// 6. A fallback line fails the fallback row of a vanilla replay.
+{
+    const lines = healthy().map(entry => entry.text).concat('19:06:00 DREWSKI_FALLBACK|class=B_Soldier_F');
+    const result = judge(parseText(lines.join('\r\n'), 1));
+    equal(row(result, 'fallback').ok, false, 'a fallback line fails');
+    equal(result.code, 4, 'a fallback returns 4');
+}
+
+// 7. The clock row weighs the replay clock against the read time.
+{
+    const slow = healthy().map(entry => entry.text.replace('|87788|duration', '|20000|duration'));
+    const record = parseText(slow.join('\r\n'), 1);
+    const result = judge(record);
+    equal(row(result, 'clock').ok, false, 'a clock that lags the wall time fails');
+    equal(result.code, 4, 'a lagging clock returns 4');
+    const stated = parseLines(healthy());
+    ok(row(judge(stated), 'clock').ok, 'a clock that keeps pace passes');
+    equal(CLOCK_SHARE, 0.95, 'the stated share is 95 percent');
+}
+
+// 8. A marked but unreadable line is counted, never thrown.
+{
+    const lines = healthy().map(entry => entry.text);
+    lines.push('19:06:30 "DRPROBE|step|t15|1500');
+    const record = parseText(lines.join('\r\n'), 1);
+    equal(record.cut.length, 1, 'the cut marker is counted once');
+    equal(row(judge(record), 'log integrity').ok, false, 'a cut marker fails the integrity row');
+    equal(record.steps.length, 3, 'the readable marks survive a cut line');
+}
+
+// 9. A quoted line and a bare line parse the same.
+{
+    const bare = parseText(healthy().map(entry => entry.text.replace(/^19:05:49 "/, '').replace(/"$/, '')).join('\n'), 7);
+    const quoted = parseText(healthy().map(entry => entry.text).join('\n'), 7);
+    equal(bare.ready.actors, quoted.ready.actors, 'the quote does not change the ready mark');
+    equal(bare.end.replayMs, quoted.end.replayMs, 'the quote does not change the end mark');
+}
+
+// 10. The command states 2 for an input it cannot read and 3 for a
+// prerequisite it names, and never launches for either.
+{
+    const missing = spawnSync(process.execPath, [script, path.join(folder, 'absent.pbo')], { encoding: 'utf8' });
+    equal(missing.status, 2, 'an absent input returns 2');
+    ok(/no file at/.test(missing.stderr), 'an absent input is named');
+
+    const nothing = path.join(folder, 'not-a-replay.pbo');
+    fs.writeFileSync(nothing, 'not a pbo\n');
+    const unreadable = spawnSync(process.execPath, [script, nothing], { encoding: 'utf8' });
+    equal(unreadable.status, 2, 'a file that is not a PBO returns 2');
+    ok(/is not a replay PBO/.test(unreadable.stderr), 'a file that is not a PBO is named');
+
+    const fixture = path.join(folder, 'fixture.pbo');
+    fs.writeFileSync(fixture, 'still not a pbo\n');
+    const named = spawnSync(process.execPath, [script, fixture], {
+        encoding: 'utf8',
+        env: Object.assign({}, process.env, { BRP_PROTON: path.join(folder, 'no-proton') })
+    });
+    equal(named.status, 3, 'a missing prerequisite returns 3');
+    ok(/Proton is absent/.test(named.stderr), 'the missing prerequisite is named');
+}
+
+fs.rmSync(folder, { recursive: true, force: true });
+console.log('probe-replay test: ' + checks + ' checks passed');
