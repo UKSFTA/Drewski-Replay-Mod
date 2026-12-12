@@ -2,6 +2,7 @@
 // Requests are coalesced and only a small list of event indices goes on the wire.
 if (!isDedicated || {!isNil "BR102_serverCount"}) exitWith {};
 call compile preprocessFileLineNumbers "replay\read117.sqf";
+call compile preprocessFileLineNumbers "replay\cue-tracks.sqf";
 setTimeMultiplier 0.1;
 private _manifest=parseSimpleArray loadFile "replay\manifest.sqf";
 if (count _manifest<10) exitWith {};

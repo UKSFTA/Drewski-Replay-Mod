@@ -9,6 +9,7 @@ if (!(missionNamespace getVariable ["BRP_headless",isDedicated])) exitWith {};
 if (!isDedicated) exitWith {};
 
 call compile preprocessFileLineNumbers "replay\read117.sqf";
+call compile preprocessFileLineNumbers "replay\cue-tracks.sqf";
 BRP_manifest = parseSimpleArray loadFile "replay\manifest.sqf";
 if (!(count BRP_manifest in [10,11,12]) || {(BRP_manifest select 0) != 1} || {toLower (BRP_manifest select 1) != toLower worldName}) exitWith {
     diag_log "DRHEADLESS|abort|missing or unsupported replay data";

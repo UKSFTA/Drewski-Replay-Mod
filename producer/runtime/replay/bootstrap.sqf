@@ -9,6 +9,7 @@ BRP_fnc_freeCamera={
 };
 waitUntil {sleep 0.05; !isNull player && {!isNull findDisplay 46}};
 call compile preprocessFileLineNumbers "replay\read117.sqf";
+call compile preprocessFileLineNumbers "replay\cue-tracks.sqf";
 BRP_manifest = parseSimpleArray loadFile "replay\manifest.sqf";
 if (!(count BRP_manifest in [10,11,12]) || {(BRP_manifest select 0) != 1} || {toLower (BRP_manifest select 1) != toLower worldName}) exitWith {hint "Drewski Replay Mod: missing/unsupported replay data or wrong terrain.";};
 BRV4_objects=[];
