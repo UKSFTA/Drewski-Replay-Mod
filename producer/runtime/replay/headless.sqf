@@ -188,7 +188,7 @@ call BRP_fnc_warmPass;
 [] spawn {
     while {BRP_running} do {
         private _next=BRP_chunk+1;
-        if (!BRP_loading && {BRP_seekRequest<0} && {_next < (BRP_manifest select 5)} && {_next!=BRP_prefetchFailed} && {count BRP_prepared==0}) then {
+        if (!BRP_loading && {BRP_seekRequest<0} && {_next < (BRP_manifest select 5)} && {_next!=BRP_prefetchFailed} && {BRP_prepared isEqualTo []}) then {
             try {
                 private _loaded=[_next] call BRP_fnc_readChunk;
                 if (BRP_chunk+1==_next && {BRP_seekRequest<0}) then {BRP_prepared=[_next,_loaded select 0,_loaded select 1,_loaded select 2];};
@@ -257,7 +257,7 @@ BRP_headlessFrame={
                 BRP_seekRequest=-1;
             };
         };
-        if (count _ticket>0) then {_ticket call BRP_fnc_loadTime;};
+        if (_ticket isNotEqualTo []) then {_ticket call BRP_fnc_loadTime;};
         sleep 0.01;
     };
 };

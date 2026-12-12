@@ -13,7 +13,7 @@ DRM_pitchStatus = "";
 if (count _missing == count _required) then {
     DRM_pitchStatus = "  |  Enable Drewski Replay Mod";
 } else {
-    if (count _missing > 0) then { DRM_pitchStatus = "  |  Drewski Replay Mod animation files missing (see RPT)"; };
+    if (_missing isNotEqualTo []) then { DRM_pitchStatus = "  |  Drewski Replay Mod animation files missing (see RPT)"; };
 };
 diag_log format ["Drewski Replay Mod animation packages: %1/%2 loaded; missing=%3",count _required - count _missing,count _required,_missing];
 BR87_clips=createHashMapFromArray (parseSimpleArray loadFile "replay\pitch-map.sqf");

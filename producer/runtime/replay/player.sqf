@@ -360,9 +360,9 @@ BRP_fnc_loadTime = {
         private _yieldAt=diag_tickTime+0.003;
         if (!_advance) then {
             // Local data is always available, including when a server is busy or RPCs are disabled.
-            if (_useServer && {count BR102_seekReply==0} && {_target>_start}) then {
+            if (_useServer && {BR102_seekReply isEqualTo []} && {_target>_start}) then {
                 private _deadline=diag_tickTime+0.15;
-                waitUntil {uiSleep 0.01; count BR102_seekReply>0 || {diag_tickTime>=_deadline} || {_generation!=BRP_seekGeneration}};
+                waitUntil {uiSleep 0.01; BR102_seekReply isNotEqualTo [] || {diag_tickTime>=_deadline} || {_generation!=BRP_seekGeneration}};
                 call _checkSeek;
             };
             private _reply=BR102_seekReply;

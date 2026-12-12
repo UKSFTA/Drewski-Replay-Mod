@@ -76,7 +76,7 @@ BR102_fnc_seekPlan={
             };
             if ((_packet param [0,""]) isEqualTo "BT83") then {
                 private _plan=[_packet,_t] call BR102_fnc_seekPlan;
-                if (count BR102_serverRequest==0) then {
+                if (BR102_serverRequest isEqualTo []) then {
                     [_gen,_index,_t,_plan select 0,_plan select 1] remoteExecCall ["BR102_fnc_receiveSeek",_sender];
                 };
             };

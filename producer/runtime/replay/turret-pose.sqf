@@ -7,7 +7,7 @@ BR87_fnc_turretWeapon={
         _vehicle selectWeaponTurret [_recorded,_path]; _selected=_recorded;
     };
     if (_selected=="") then {
-        private _idx=_available findIf {count getArray (configFile >> "CfgWeapons" >> _x >> "magazines")>0};
+        private _idx=_available findIf {(getArray (configFile >> "CfgWeapons" >> _x >> "magazines")) isNotEqualTo []};
         if (_idx>=0) then {_selected=_available select _idx; _vehicle selectWeaponTurret [_selected,_path]};
     };
     _selected
@@ -19,7 +19,7 @@ BR87_fnc_burstDirection={
     if (_path isNotEqualTo [0]) exitWith {_normal};
     private _paths=_vehicle getVariable ["BR87_weaponPaths",[]];
     if (isNil {_vehicle getVariable "BR87_weaponPaths"}) then {
-        _paths=(allTurrets [_vehicle,false]) select {count (_vehicle weaponsTurret _x)>0};
+        _paths=(allTurrets [_vehicle,false]) select {(_vehicle weaponsTurret _x) isNotEqualTo []};
         _vehicle setVariable ["BR87_weaponPaths",_paths];
     };
     if (_paths isNotEqualTo [[0]]) exitWith {_normal};

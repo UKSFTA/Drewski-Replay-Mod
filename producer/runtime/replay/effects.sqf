@@ -26,16 +26,16 @@ BRP_fnc_soundSample={
         private _shaders=getArray (configFile >> "CfgSoundSets" >> _x >> "soundShaders");
         // Select one close shot sample, not every distance/tail layer.
         private _preferred=_shaders select {toLower _x find "close">=0};
-        if (count _preferred>0) then {_shaders=_preferred;};
+        if (_preferred isNotEqualTo []) then {_shaders=_preferred;};
         {
             private _samples=getArray (configFile >> "CfgSoundShaders" >> _x >> "samples");
-            if (count _samples>0) exitWith {_path=(_samples select 0) param [0,""];};
+            if (_samples isNotEqualTo []) exitWith {_path=(_samples select 0) param [0,""];};
         } forEach _shaders;
         if (_path!="") exitWith {};
     } forEach _sets;
     if (_path=="") then {
         private _begins=getArray (_cfg >> "soundBegin");
-        if (count _begins>0 && {(_begins select 0) isEqualType ""}) then {
+        if (_begins isNotEqualTo [] && {(_begins select 0) isEqualType ""}) then {
             _path=(getArray (_cfg >> (_begins select 0))) param [0,""];
         };
     };
@@ -46,7 +46,7 @@ BRP_fnc_soundSample={
     };
     if (_path=="") then {
         private _hits=getArray (_cfg >> "multiSoundHit");
-        if (count _hits>0 && {(_hits select 0) isEqualType ""}) then {_path=(getArray (_cfg >> (_hits select 0))) param [0,""];};
+        if (_hits isNotEqualTo [] && {(_hits select 0) isEqualType ""}) then {_path=(getArray (_cfg >> (_hits select 0))) param [0,""];};
         if (_path=="") then {_path=(getArray (_cfg >> "soundHit1")) param [0,""];};
     };
     _path=[_path] call BRP_fnc_audioFile;
@@ -230,11 +230,11 @@ BRP_fnc_queueEffects={
 BRP_fnc_effectFrame={
     // Spawning is capped, not reshaped: the deferred effects start on a later frame.
     private _budget=BRP_fxBudget max 1;
-    while {count BRP_fxQueue>0 && {_budget>0}} do {
+    while {BRP_fxQueue isNotEqualTo [] && {_budget>0}} do {
         [BRP_fxQueue deleteAt 0] call BRP_fnc_effectEvent;
         _budget=_budget-1;
     };
-    if (count BRP_fxQueue>0) then {
+    if (BRP_fxQueue isNotEqualTo []) then {
         BRP_fxDeferred=BRP_fxDeferred+(count BRP_fxQueue);
         if (diag_tickTime>=BRP_fxLogAt) then {
             BRP_fxLogAt=diag_tickTime+5;

@@ -27,7 +27,7 @@ while {BRP_running} do {
     private _fit=BR89_lampOffsets select {_truck isKindOf (_x select 0)};
     private _forward=0.45;
     private _spacing=0.48;
-    if (count _fit>0) then {
+    if (_fit isNotEqualTo []) then {
      _forward=(_fit select 0) select 1;
      _spacing=(_fit select 0) select 2;
     } else {

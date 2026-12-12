@@ -129,7 +129,7 @@ BRP_fnc_cameraFrame = {
     // until the new actor is placed so its displacement carries our camera offset.
     if (BRP_follow>=0 && {!BRP_loading} && {BRP_seekTarget<0}) then {
         private _o=BRP_actors getOrDefault [BRP_follow,objNull];
-        if (!isNull _o) then {private _pos=getPosASLVisual _o; if (count BRP_followLast>0) then {BRP_camPos=BRP_camPos vectorAdd (_pos vectorDiff BRP_followLast);}; BRP_followLast=_pos;};
+        if (!isNull _o) then {private _pos=getPosASLVisual _o; if (BRP_followLast isNotEqualTo []) then {BRP_camPos=BRP_camPos vectorAdd (_pos vectorDiff BRP_followLast);}; BRP_followLast=_pos;};
     };
     BRP_camPos set [2,(BRP_camPos select 2) max ((getTerrainHeightASL BRP_camPos)+0.5)];
     BRP_camera camSetFov BRP_fov; BRP_camera camCommit 0;

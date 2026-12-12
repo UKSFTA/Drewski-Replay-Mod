@@ -109,7 +109,7 @@ BRP_fnc_lightUI={
             BR91_weatherOverride=if ((ctrlIDC _button)==947) then {[944,945,946] apply {(round (sliderPosition (_d displayCtrl _x)))/100}} else {[]};
             BRP_environmentPending=+BR91_recordedWeather;
             [true] call BRP_fnc_applyEnvironment;
-            if (count BR91_weatherOverride==0) then {
+            if (BR91_weatherOverride isEqualTo []) then {
                 private _fog=BR91_recordedWeather select 3;
                 if (_fog isEqualType []) then {_fog=_fog select 0;};
                 {(_d displayCtrl (944+_forEachIndex)) sliderSetPosition _x;
