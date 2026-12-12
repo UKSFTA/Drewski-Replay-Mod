@@ -4,7 +4,7 @@ BRP_fnc_replayBrakes={
     params ["_o","_rolling"];
     private _supported=_o getVariable ["BRP_brakeSupported",-1];
     if (_supported isEqualType 0) then {
-        _supported=toLower getText (configFile >> "CfgVehicles" >> typeOf _o >> "simulation") in ["carx","tankx"];
+        _supported=toLower getText (configOf _o >> "simulation") in ["carx","tankx"];
         _o setVariable ["BRP_brakeSupported",_supported];
     };
     if (!_supported) exitWith {};
@@ -131,14 +131,14 @@ BRP_fnc_powertrain={
     // An engine-on empty vehicle still needs an AI controller. Never replace a
     // recorded driver: seat() removes this invisible local agent before boarding.
     // An aircraft has no native engine controller, so it needs no helper pilot.
-    if (_engine && {!_air} && {isNull _driver} && {getNumber (configFile >> "CfgVehicles" >> typeOf _o >> "hasDriver")>0}) then {
-        private _class=getText (configFile >> "CfgVehicles" >> typeOf _o >> "crew");
+    if (_engine && {!_air} && {isNull _driver} && {getNumber (configOf _o >> "hasDriver")>0}) then {
+        private _class=getText (configOf _o >> "crew");
         if (!isClass (configFile >> "CfgVehicles" >> _class)) then {
-            _class=[getText (configFile >> "CfgVehicles" >> typeOf _o >> "faction")] call BRP_fnc_crewFallback;
+            _class=[getText (configOf _o >> "faction")] call BRP_fnc_crewFallback;
         };
         if (_class=="") then {
             // An honest gap beats a pilot who looks wrong for the vehicle.
-            private _faction=getText (configFile >> "CfgVehicles" >> typeOf _o >> "faction");
+            private _faction=getText (configOf _o >> "faction");
             if (isNil "BRP_crewWarned") then {BRP_crewWarned=createHashMap;};
             if !(BRP_crewWarned getOrDefault [_faction,false]) then {
                 BRP_crewWarned set [_faction,true];

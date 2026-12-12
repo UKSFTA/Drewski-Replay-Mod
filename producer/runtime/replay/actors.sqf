@@ -512,7 +512,7 @@ BRP_fnc_visual = {
         private _anim = if (count _v >= 23) then {_v select 4} else {"AmovPercMstpSnonWnonDnon"};
         // Prefer the actual recorded pose, including modded incapacitation animations.
         if (_anim=="" && {_dead || {count _v>=23 && {_v select 5}}}) then {_anim="Unconscious";};
-        private _moves = getText (configFile >> "CfgVehicles" >> typeOf _o >> "moves");
+        private _moves = getText (configOf _o >> "moves");
         if (_moves == "") then {_moves = "CfgMovesMaleSdr";};
         if (!isClass (configFile >> _moves >> "States" >> _anim)) then {
             _anim=if (_dead || {count _v>=23 && {_v select 5}}) then {"Unconscious"} else {"AmovPercMstpSnonWnonDnon"};
