@@ -245,6 +245,10 @@ BRP_headlessFrame={
     };
     if (!isNil "BRP_fnc_probeFrame") then {call BRP_fnc_probeFrame;};
     if (!isNil "BRP_fnc_fidelityFrame") then {call BRP_fnc_fidelityFrame;};
+    // The viewer emits the pose counters from its display frame. A server has
+    // no display frame, so the same line is emitted here at the same cadence:
+    // it is the only way a headless run states which clock drove the bodies.
+    if (diag_tickTime>=BRP_poseNext) then {BRP_poseNext=diag_tickTime+5; call BRP_fnc_profileAnimation;};
 };
 
 [] spawn {

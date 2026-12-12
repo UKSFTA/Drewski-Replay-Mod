@@ -250,7 +250,7 @@ BRP_fnc_animate={
     };
     _o setVariable ["BRP_appliedAnimation",_anim];
     _o setVariable ["BRP_lastBodyPhase",_phase];
-    if (missionNamespace getVariable ["BRP_profilePoses",false]) then {[_o,_native,_anim,_phase] call BRP_fnc_profilePose;};
+    [_o,_native] call BRP_fnc_countPose;
     [_o,_a,_b,_f,_moves,_driver,_lower,_speed] call BRP_fnc_gesturePose;
     [_o,_driver] call BRP_fnc_magazinePose;
 };
