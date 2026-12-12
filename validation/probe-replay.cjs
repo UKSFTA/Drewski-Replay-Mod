@@ -3,10 +3,17 @@
 // end, one verdict read from the report the replay wrote.
 //
 // Usage: node validation/probe-replay.cjs <replay.pbo> [--keep] [--sound]
-//        [--timeout <s>] [--set NAME=VALUE]...
+//        [--seek <ms>] [--timeout <s>] [--set NAME=VALUE]...
 //
 // Exit 0 pass, 2 an input the run cannot read, 3 a prerequisite the run names,
 // 4 a probe that failed.
+//
+// `--seek` starts the window under test at a stated timecode: the replay is
+// still loaded from its first frame, then seeked once, and everything the
+// verdict weighs is measured from that timecode. A run that seeks costs the
+// seek plus its window, not the whole recording, and the verdict states the
+// timecode and the generation it was opened on so a superseded seek cannot
+// pass as a clean one.
 //
 // The mission this run plays is a copy of the input that differs in one
 // member: `init.sqf` gains `BRP_probe = true;` and one line per `--set`, so a
@@ -50,14 +57,25 @@ const FRAME_CEILING_MS = 250;
 // mark and the end mark, so a run that idles mid-replay is not a pass.
 const CLOCK_SHARE = 0.95;
 const MARKER = 'DRPROBE|';
+// The least window a run can weigh: a mark at 1 s and one at 5 s, so a seek
+// that leaves less than a second is refused instead of measured.
+const SEEK_MINIMUM = 1000;
 // The marks the run captures the client window at, when `--capture` is stated.
 // A capture stalls this client's frame by about six seconds, so it is off by
 // default and taken after the first second, never on the ready mark.
 const CAPTURE_MARKS = ['t5', 't40'];
-// The harness bound is derived from the replay, because a bound shorter than
-// the replay cannot produce a verdict about it. The probe mode's own limits are
-// the floor: it allows 240 s to reach the first frame and ends a run that
-// outlives its own length by 120 s.
+// The harness bound is derived from the window under test, because a bound
+// shorter than the window cannot produce a verdict about it. The probe mode's
+// own limits are the floor: it allows LOAD_ALLOWANCE to reach the first frame
+// and ends a run that outlives its own length by RUN_SLACK.
+//
+// Both values are provisional and must be replaced by a measurement. The worst
+// observed mission-internal load is 106235 ms: the DRPROBE|ready mark of one
+// recorded run, which is the time from the probe compiling to the replay's
+// first frame and excludes the client's own boot. No run has yet measured the
+// whole launch to that mark, so the 240 s here keeps the headroom that boot
+// needs. Every run now prints `load`, the time from launch to the ready mark,
+// and the value here is set from the worst of three such lines.
 const LOAD_ALLOWANCE = 240;
 const RUN_SLACK = 120;
 const DEFAULT_TIMEOUT = 480;
@@ -103,6 +121,8 @@ function parseLines(entries) {
         version: 1,
         limit: null,
         ready: null,
+        seek: null,
+        seeked: null,
         steps: [],
         end: null,
         safety: null,
@@ -155,6 +175,20 @@ function parseLines(entries) {
                 mark = { wallMs, durationMs, actors, entities };
                 record.ready = Object.assign({ at }, mark);
             }
+        } else if (kind === 'seek' && fields.length >= 4) {
+            const requested = number(fields[2]);
+            const generation = number(fields[3]);
+            if (requested !== null && generation !== null) {
+                mark = { requested, generation };
+                record.seek = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'seeked' && fields.length >= 4) {
+            const replayMs = number(fields[2]);
+            const generation = number(fields[3]);
+            if (replayMs !== null && generation !== null) {
+                mark = { replayMs, generation };
+                record.seeked = Object.assign({ at }, mark);
+            }
         } else if (kind === 'step' && fields.length >= 6) {
             const replayMs = number(fields[3]);
             const fps = number(fields[4]);
@@ -166,7 +200,12 @@ function parseLines(entries) {
         } else if (kind === 'end' && fields.length >= 4) {
             const replayMs = number(fields[2]);
             if (replayMs !== null) {
-                mark = { replayMs, reason: fields[3] };
+                // The runtime's generation at the end and the one the window was
+                // opened on are stated when the run reports them, so a seek a
+                // later request superseded during the window is visible.
+                const generation = fields.length >= 6 ? number(fields[4]) : null;
+                const window = fields.length >= 6 ? number(fields[5]) : null;
+                mark = { replayMs, reason: fields[3], generation, window };
                 record.end = Object.assign({ at }, mark);
             }
         } else if (kind === 'focus' && fields.length >= 4) {
@@ -252,13 +291,74 @@ function maxGap(record) {
     return steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
 }
 
+// The replay clock against the wall time it was read at, from the 1 s mark of
+// the window to its end. A run that started at a timecode begins that window
+// at the timecode, which shifts both readings by the same amount, so the share
+// is unchanged. The offset is stated in the row so it reads the same way at
+// 0 ms and at 200000 ms.
 function clockOf(record) {
     const start = record.steps.find(step => step.name === 't1');
     if (start === undefined || record.end === null) return null;
     const elapsed = record.end.at - start.at;
     if (elapsed <= 0) return null;
     const advanced = record.end.replayMs - start.replayMs;
-    return { elapsed, advanced, share: advanced / elapsed };
+    const offset = record.seeked === null ? 0 : record.seeked.replayMs;
+    return { elapsed, advanced, share: advanced / elapsed, offset, start: start.replayMs };
+}
+
+// A stated seek, the generation the window was opened on, and the generation
+// the runtime ended on. A run that seeks must say so, and a seek that a later
+// request superseded must never read as the window it was asked for.
+function seekOk(record, options) {
+    const asked = options === undefined || options.seek === undefined ? null : options.seek;
+    if (asked === null) return record.seek === null && record.seeked === null;
+    if (record.seek === null || record.seeked === null) return false;
+    if (record.seek.requested !== asked) return false;
+    if (record.seeked.generation !== record.seek.generation) return false;
+    const end = record.end;
+    if (end !== null && end.generation !== null && end.window !== null && end.generation !== end.window) {
+        return false;
+    }
+    const first = record.steps.length === 0 ? null : record.steps[0];
+    return first === null || record.seeked.at < first.at;
+}
+
+function seekExpected(options) {
+    const asked = options === undefined || options.seek === undefined ? null : options.seek;
+    if (asked === null) return 'no seek: the run starts at 0 ms';
+    return 'the window starts at ' + asked + ' ms and the generation holds to the end';
+}
+
+function seekMeasured(record, options) {
+    const asked = options === undefined || options.seek === undefined ? null : options.seek;
+    if (asked === null) {
+        return record.seek === null
+            ? 'started at 0 ms'
+            : 'UNSTATED SEEK to ' + record.seek.requested + ' ms';
+    }
+    if (record.seek === null) return 'no seek mark: the window did not start at ' + asked + ' ms';
+    if (record.seeked === null) {
+        return 'searched for ' + record.seek.requested + ' ms and never landed';
+    }
+    if (record.seek.requested !== asked) {
+        return 'seeked to ' + record.seek.requested + ' ms, not ' + asked + ' ms';
+    }
+    if (record.seeked.generation !== record.seek.generation) {
+        return 'SUPERSEDED: asked on generation ' + record.seek.generation
+            + ', landed on ' + record.seeked.generation;
+    }
+    const end = record.end;
+    if (end !== null && end.generation !== null && end.window !== null && end.generation !== end.window) {
+        return 'SUPERSEDED IN THE WINDOW: opened on generation ' + end.window
+            + ', ended on ' + end.generation;
+    }
+    const first = record.steps.length === 0 ? null : record.steps[0];
+    if (first !== null && record.seeked.at >= first.at) {
+        return 'the first mark preceded the seek: the window was not measured';
+    }
+    return 'started at ' + Math.round(record.seeked.replayMs) + ' ms, generation '
+        + record.seeked.generation
+        + (end === null || end.generation === null ? '' : ' to ' + end.generation);
 }
 
 // The verdict, as a table of rows. A row that misses makes the probe fail, and
@@ -276,6 +376,8 @@ function judge(record, options) {
             : record.ready.actors + ' actors, ' + record.ready.entities + ' entities, '
                 + Math.round(record.ready.durationMs / 1000) + ' s',
         record.ready !== null);
+
+    add('seek', seekExpected(options), seekMeasured(record, options), seekOk(record, options));
 
     // The runtime row is a statement, not a gate: a shipped file or a kept
     // archive is always reported, so a run can never ship one in silence.
@@ -348,11 +450,13 @@ function judge(record, options) {
 
     const clock = clockOf(record);
     add('clock',
-        'at least ' + Math.round(share * 100) + ' percent of the wall time after 1 s',
+        'at least ' + Math.round(share * 100) + ' percent of the wall time after the 1 s mark'
+            + (clock === null || clock.offset === 0 ? '' : ' of the window at ' + Math.round(clock.offset) + ' ms'),
         clock === null
             ? 'no 1 s mark and end pair'
             : Math.round(clock.advanced) + ' ms of ' + Math.round(clock.elapsed) + ' ms, '
-                + (clock.share * 100).toFixed(1) + ' percent',
+                + (clock.share * 100).toFixed(1) + ' percent'
+                + (clock.offset === 0 ? '' : ' from ' + Math.round(clock.start) + ' ms'),
         clock !== null && clock.share >= share);
 
     add('log integrity',
@@ -364,11 +468,14 @@ function judge(record, options) {
     return { rows, pass, code: pass ? 0 : 4 };
 }
 
-// The least a run can take: the replay at its own rate, the time the probe mode
-// allows to reach the first frame, and the slack it allows past the end.
-function boundFor(durationMs) {
+// The least a run can take: the window under test at its own rate, the time the
+// probe mode allows to reach the first frame, and the slack it allows past the
+// end. A seek shortens the window and therefore the bound, never the reverse.
+function boundFor(durationMs, seekMs) {
     if (!Number.isFinite(durationMs) || durationMs <= 0) return DEFAULT_TIMEOUT;
-    return Math.ceil(durationMs / 1000) + LOAD_ALLOWANCE + RUN_SLACK;
+    const seek = Number.isFinite(seekMs) && seekMs > 0 ? seekMs : 0;
+    const window = Math.max(0, durationMs - seek);
+    return Math.ceil(window / 1000) + LOAD_ALLOWANCE + RUN_SLACK;
 }
 
 function fallbackClasses(record) {
@@ -511,7 +618,10 @@ const PROBE_FILE = 'replay\\probe.sqf';
 // resets needs `BRP_probeSettings`, which the probe applies once the replay is
 // loaded. Without the second write a run that stated BRP_hud=false would weigh a
 // HUD that was still on.
-function probeInit(settings) {
+// The seek is a mission variable of its own: the probe applies it after the
+// first frame runs, so it cannot be folded into the settings pairs, which the
+// probe applies before it plays.
+function probeInit(settings, seek) {
     const stated = (settings || [])
         .map(setting => setting.name + ' = ' + setting.value + ';\n')
         .join('');
@@ -520,6 +630,7 @@ function probeInit(settings) {
         .join(',') + ']';
     return '// Probe copy: the replay starts and ends itself and states what it did.\n'
         + 'BRP_probe = true;\n'
+        + (seek === undefined || seek === null || seek === 0 ? '' : 'BRP_probeSeek = ' + seek + ';\n')
         + ((settings || []).length === 0 ? '' : 'BRP_probeSettings = ' + pairs + ';\n')
         + stated
         + 'call compile preprocessFileLineNumbers "' + PROBE_FILE + '";\n';
@@ -544,6 +655,20 @@ function settingOf(pair) {
     return { name, value };
 }
 
+
+// A stated seek: a whole number of milliseconds into the replay. A negative
+// timecode is refused because it asks for a window before the recording, and a
+// fraction is refused because the replay clock is whole milliseconds.
+function seekOf(text) {
+    const value = Number(text);
+    if (text === undefined || String(text).trim() === '' || !Number.isFinite(value)) {
+        throw new Absent('--seek states a timecode in milliseconds, and `' + text + '` is not a number');
+    }
+    if (!Number.isInteger(value) || value < 0) {
+        throw new Absent('--seek states a whole number of milliseconds from 0, and `' + text + '` is not');
+    }
+    return value;
+}
 
 // A replay embeds the runtime it was exported with, so an archive can hold code
 // from before a fix. The warm-up pass and the powertrain controller are the files
@@ -622,7 +747,7 @@ function runtimePlan(policy, archive, checkout) {
     };
 }
 
-function probeCopy(input, destination, probeSource, settings, ship) {
+function probeCopy(input, destination, probeSource, settings, ship, seek) {
     const entries = openPbo(input);
     const named = entries.find(entry => entry.name.toLowerCase() === 'init.sqf');
     if (named === undefined) throw new Absent('the replay holds no init.sqf, so it is not an exported replay mission');
@@ -637,7 +762,7 @@ function probeCopy(input, destination, probeSource, settings, ship) {
         const key = entry.name.toLowerCase();
         if (entry === named) {
             changed += 1;
-            written.push(member(entry.name, Buffer.concat([Buffer.from(probeInit(settings)), data])));
+            written.push(member(entry.name, Buffer.concat([Buffer.from(probeInit(settings, seek)), data])));
         } else if (key === PROBE_FILE.toLowerCase()) {
             changed += 1;
             written.push(member(entry.name, probe));
@@ -803,7 +928,7 @@ function capture(paths, name) {
 function parseArguments(argv) {
     const options = {
         replay: '', keep: false, capture: false, fallback: 'strict', sound: false,
-        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto'
+        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto', seek: null
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -816,6 +941,8 @@ function parseArguments(argv) {
         // a run's numbers compare with the ones already recorded.
         else if (argument === '--sound') options.sound = true;
         else if (argument === '--allow-fallback') options.fallback = 'allow';
+        else if (argument === '--seek') options.seek = seekOf(rest[index += 1]);
+        else if (argument.startsWith('--seek=')) options.seek = seekOf(argument.slice('--seek='.length));
         else if (argument === '--timeout') {
             options.timeout = Number(rest[index += 1]);
             options.stated = true;
@@ -852,7 +979,7 @@ function main(argv) {
         return 2;
     }
     if (options.replay === '') {
-        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>] [--set NAME=VALUE]...');
+        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--seek <ms>] [--timeout <s>] [--set NAME=VALUE]...');
         return 2;
     }
     const input = path.resolve(options.replay);
@@ -881,11 +1008,31 @@ function main(argv) {
     // carries, so a stated bound that cannot outlast the replay is refused
     // before any client starts and never depends on the machine's state.
     const durationMs = durationOf(input);
-    const minimum = boundFor(durationMs);
+    // A seek is checked against the replay's own duration before any client
+    // starts: a window beyond the end could never be measured, and a window of
+    // no length could not produce a verdict.
+    if (options.seek !== null) {
+        if (durationMs === null) {
+            console.error('probe-replay: --seek needs a replay whose manifest states a duration, and this one states none');
+            return 2;
+        }
+        if (options.seek >= durationMs) {
+            console.error('probe-replay: the seek is ' + options.seek + ' ms and the replay is '
+                + durationMs + ' ms, so there is no window to measure');
+            return 2;
+        }
+        if (durationMs - options.seek < SEEK_MINIMUM) {
+            console.error('probe-replay: the seek leaves ' + (durationMs - options.seek)
+                + ' ms of window, and a run needs at least ' + SEEK_MINIMUM + ' ms');
+            return 2;
+        }
+    }
+    const minimum = boundFor(durationMs, options.seek);
     if (options.stated && options.timeout < minimum) {
         console.error('probe-replay: the replay is ' + Math.round((durationMs || 0) / 1000)
-            + ' s and this run needs at least ' + minimum + ' s (the replay, '
-            + LOAD_ALLOWANCE + ' s to reach the first frame and ' + RUN_SLACK + ' s of slack); '
+            + ' s and this run needs at least ' + minimum + ' s (the window'
+            + (options.seek === null ? '' : ' from ' + options.seek + ' ms')
+            + ', ' + LOAD_ALLOWANCE + ' s to reach the first frame and ' + RUN_SLACK + ' s of slack); '
             + 'state --timeout ' + minimum + ' or more');
         return 2;
     }
@@ -932,7 +1079,7 @@ function main(argv) {
         const mission = path.join(area, name + '.pbo');
         const plan = runtimePlan(options.runtime, archiveRevision(entries), checkoutRevision());
         const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'),
-            options.settings, plan.ship);
+            options.settings, plan.ship, options.seek);
 
         bound = options.stated ? options.timeout : minimum;
 
@@ -948,7 +1095,11 @@ function main(argv) {
         console.log('  proton   ' + PROTON);
         console.log('  prefix   ' + PREFIX);
         console.log('  terrain  ' + world + (durationMs === null ? '' : ', ' + Math.round(durationMs / 1000) + ' s of replay'));
-        console.log('  bound    ' + bound + ' s' + (options.stated ? ' (stated)' : ' (replay + '
+        console.log('  start    ' + (options.seek === null
+            ? '0 ms (the whole recording)'
+            : options.seek + ' ms (a seek: the window begins there)')
+            + (durationMs === null ? '' : ', ' + Math.round(((durationMs - (options.seek || 0)) / 1000)) + ' s under test'));
+        console.log('  bound    ' + bound + ' s' + (options.stated ? ' (stated)' : ' (window + '
             + LOAD_ALLOWANCE + ' s load + ' + RUN_SLACK + ' s slack)'));
         console.log('  copy     ' + mission);
         console.log('  inject   BRP_probe = true and the probe call in init.sqf, replay\\probe.sqf added ('
@@ -1014,6 +1165,11 @@ function main(argv) {
                     }
                     if (!line.includes(MARKER)) continue;
                     marks.push({ text: line, at });
+                    if (line.includes('DRPROBE|ready|')) {
+                        // The load allowance is a measurement, not a guess: this
+                        // line is the time from launch to the first replay frame.
+                        console.log('  load     ' + (at - started) + ' ms from launch to the ready mark');
+                    }
                     const body = bodyOf(line) || '';
                     const fields = body.split('|');
                     if (options.capture && CAPTURE_MARKS.includes(fields[1]) && captures < CAPTURE_MARKS.length) {
@@ -1046,6 +1202,8 @@ function main(argv) {
 
         const stopped = stopClient(child);
         child = null;
+        console.log('  wall     ' + (Date.now() - started) + ' ms from launch to exit'
+            + (record.seeked === null ? '' : ' (the window began at ' + Math.round(record.seeked.replayMs) + ' ms)'));
         if (!stopped) console.error('probe-replay: a client process outlived the run');
         if (refused !== '') {
             console.error('probe-replay: ' + refused);
@@ -1069,7 +1227,8 @@ if (require.main === module) {
 
 module.exports = {
     parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
-    boundFor, probeCopy, probeInit, parseArguments, settingOf,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf,
+    seekOk, seekMeasured, seekExpected,
     runtimePlan, checkoutRevision, archiveRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 };
