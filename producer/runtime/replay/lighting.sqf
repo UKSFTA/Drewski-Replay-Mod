@@ -47,19 +47,19 @@ BRP_fnc_lightFrame={
 };
 BRP_fnc_lightUI={
     params ["_d"];
-    private _x=safeZoneX+0.035*safeZoneW; private _y=safeZoneY+0.06*safeZoneH;
-    private _bg=_d ctrlCreate ["RscText",900]; _bg ctrlSetPosition [_x,_y,0.38*safeZoneW,0.54*safeZoneH]; _bg ctrlSetBackgroundColor [0.018,0.026,0.032,0.96]; _bg ctrlCommit 0;
-    private _title=_d ctrlCreate ["RscText",901]; _title ctrlSetText "LIGHTING AND WEATHER"; _title ctrlSetTextColor [0.55,0.86,0.82,1]; _title ctrlSetPosition [_x+0.01,_y,0.35*safeZoneW,0.035*safeZoneH]; _title ctrlCommit 0;
+    private _x=safeZoneX+1.4*BRP_gridW; private _y=safeZoneY+1.5*BRP_gridH;
+    private _bg=_d ctrlCreate ["RscText",900]; _bg ctrlSetPosition [_x,_y,15.2*BRP_gridW,13.5*BRP_gridH]; _bg ctrlSetBackgroundColor [0.018,0.026,0.032,0.96]; _bg ctrlCommit 0;
+    private _title=_d ctrlCreate ["RscText",901]; _title ctrlSetText "LIGHTING AND WEATHER"; _title ctrlSetTextColor [0.55,0.86,0.82,1]; _title ctrlSetPosition [_x+0.4*BRP_gridW,_y,14.0*BRP_gridW,0.9*BRP_gridH]; _title ctrlCommit 0;
     private _date=if (BRP_lightOverride) then {BRP_lightDate} else {if (count BRP_recordedDate==5) then {BRP_recordedDate} else {date}};
     {
         private _label=_d ctrlCreate ["RscText",920+_forEachIndex]; _label ctrlSetText _x;
-        private _left=safeZoneX+0.045*safeZoneW+_forEachIndex*0.071*safeZoneW;
-        _label ctrlSetPosition [_left,_y+0.045*safeZoneH,0.068*safeZoneW,0.025*safeZoneH]; _label ctrlCommit 0;
+        private _left=safeZoneX+1.8*BRP_gridW+_forEachIndex*2.8*BRP_gridW;
+        _label ctrlSetPosition [_left,_y+1.1*BRP_gridH,2.7*BRP_gridW,0.65*BRP_gridH]; _label ctrlCommit 0;
         private _edit=_d ctrlCreate ["RscEdit",910+_forEachIndex]; _edit ctrlSetText str (_date select _forEachIndex);
-        _edit ctrlSetPosition [_left,_y+0.075*safeZoneH,0.065*safeZoneW,0.032*safeZoneH]; _edit ctrlCommit 0;
+        _edit ctrlSetPosition [_left,_y+1.9*BRP_gridH,2.6*BRP_gridW,0.8*BRP_gridH]; _edit ctrlCommit 0;
     } forEach ["Year","Month","Day","Hour","Minute"];
     private _slider=_d ctrlCreate ["RscXSliderH",915];
-    _slider ctrlSetPosition [safeZoneX+0.045*safeZoneW,_y+0.12*safeZoneH,0.35*safeZoneW,0.025*safeZoneH];
+    _slider ctrlSetPosition [safeZoneX+1.8*BRP_gridW,_y+3.0*BRP_gridH,14.0*BRP_gridW,0.65*BRP_gridH];
     _slider sliderSetRange [0,1439]; _slider sliderSetSpeed [1,60];
     _slider sliderSetPosition ((_date select 3)*60+(_date select 4)); _slider ctrlCommit 0;
     _slider ctrlSetTooltip "Time of day: midnight to 23:59. Drag to preview lighting.";
@@ -72,7 +72,7 @@ BRP_fnc_lightUI={
     {
         _x params ["_text","_action"];
         private _b=_d ctrlCreate ["RscButton",930+_forEachIndex]; _b ctrlSetText _text;
-        _b ctrlSetPosition [safeZoneX+0.045*safeZoneW+(_forEachIndex mod 2)*0.179*safeZoneW,_y+(0.165+0.045*floor (_forEachIndex/2))*safeZoneH,0.17*safeZoneW,0.035*safeZoneH];
+        _b ctrlSetPosition [safeZoneX+1.8*BRP_gridW+(_forEachIndex mod 2)*7.2*BRP_gridW,_y+(4.1+1.1*floor (_forEachIndex/2))*BRP_gridH,6.8*BRP_gridW,0.9*BRP_gridH];
         _b ctrlAddEventHandler ["ButtonClick",_action]; _b ctrlCommit 0;
     } forEach [
         ["Apply date / time",{[ctrlParent (_this select 0)] call BRP_fnc_lightApply;}],
@@ -80,16 +80,16 @@ BRP_fnc_lightUI={
         ["Night vision (V)",{call BRP_fnc_nvg;}],
         ["Daylight preset",{private _d=ctrlParent (_this select 0); (_d displayCtrl 913) ctrlSetText "12"; (_d displayCtrl 914) ctrlSetText "0"; [_d] call BRP_fnc_lightApply;}]
     ];
-    private _status=_d ctrlCreate ["RscStructuredText",940]; _status ctrlSetPosition [safeZoneX+0.045*safeZoneW,_y+0.265*safeZoneH,0.35*safeZoneW,0.08*safeZoneH]; _status ctrlCommit 0;
+    private _status=_d ctrlCreate ["RscStructuredText",940]; _status ctrlSetPosition [safeZoneX+1.8*BRP_gridW,_y+6.6*BRP_gridH,14.0*BRP_gridW,2.0*BRP_gridH]; _status ctrlCommit 0;
     private _values=if (count BR91_weatherOverride==3) then {BR91_weatherOverride} else {[overcast,rain,fog]};
     {
         private _i=_forEachIndex;
-        private _row=_y+(0.34+0.041*_i)*safeZoneH;
+        private _row=_y+(8.5+1.0*_i)*BRP_gridH;
         private _label=_d ctrlCreate ["RscText",941+_i];
-        _label ctrlSetPosition [safeZoneX+0.045*safeZoneW,_row,0.13*safeZoneW,0.032*safeZoneH];
+        _label ctrlSetPosition [safeZoneX+1.8*BRP_gridW,_row,5.2*BRP_gridW,0.8*BRP_gridH];
         _label ctrlSetText format ["%1  %2%3",_x,round (100*(_values select _i)),"%"]; _label ctrlCommit 0;
         private _bar=_d ctrlCreate ["RscXSliderH",944+_i];
-        _bar ctrlSetPosition [safeZoneX+0.18*safeZoneW,_row,0.215*safeZoneW,0.032*safeZoneH];
+        _bar ctrlSetPosition [safeZoneX+7.2*BRP_gridW,_row,8.6*BRP_gridW,0.8*BRP_gridH];
         _bar sliderSetRange [0,100]; _bar sliderSetSpeed [1,10]; _bar sliderSetPosition (100*(_values select _i));
         _bar ctrlCommit 0;
         _bar ctrlAddEventHandler ["SliderPosChanged",{
@@ -101,7 +101,7 @@ BRP_fnc_lightUI={
     {
         private _b=_d ctrlCreate ["RscButton",947+_forEachIndex];
         _b ctrlSetText _x;
-        _b ctrlSetPosition [safeZoneX+(0.045+0.179*_forEachIndex)*safeZoneW,_y+0.476*safeZoneH,0.17*safeZoneW,0.035*safeZoneH]; _b ctrlCommit 0;
+        _b ctrlSetPosition [safeZoneX+(1.8+7.2*_forEachIndex)*BRP_gridW,_y+11.9*BRP_gridH,6.8*BRP_gridW,0.9*BRP_gridH]; _b ctrlCommit 0;
         _b ctrlAddEventHandler ["ButtonClick",{
             params ["_button"]; private _d=ctrlParent _button;
             if (count BR91_recordedWeather!=8) exitWith {BRP_lightMessage="Waiting for recorded weather";};

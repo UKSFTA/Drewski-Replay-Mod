@@ -7,16 +7,16 @@ BRP_rosterScroll=[0,-1]; DRL_rosterScroll=[0,-1];
 // 0.6 units a heading row costs a key a line the panel does not have.
 BRP_fnc_controlGuide={
     params ["_d","_make"];
-    private _bg=["RscText",1300,"",0.025,2.25,0.52,15.05] call _make;
+    private _bg=["RscText",1300,"",1.0,2.25,20.8,15.05] call _make;
     _bg ctrlSetBackgroundColor [0.018,0.027,0.033,0.96];
     private _controls=[_bg];
     private _top=2.6;
     {
         _x params ["_key","_action"];
-        private _label=["RscText",-1,_key,0.036,_top,0.14,0.7] call _make;
+        private _label=["RscText",-1,_key,1.4,_top,5.6,0.7] call _make;
         _label ctrlSetFontHeight (BRP_fontGuide*BRP_gridH);
         _controls pushBack _label;
-        private _text=["RscText",-1,_action,0.177,_top,0.36,0.7] call _make;
+        private _text=["RscText",-1,_action,7.1,_top,14.4,0.7] call _make;
         _text ctrlSetFontHeight (BRP_fontGuide*BRP_gridH);
         _controls pushBack _text;
         _top=_top+0.8;
@@ -95,52 +95,52 @@ BRP_fnc_panel={
 };
 BRP_fnc_navigationUI={
     params ["_d"];
-    // Rows are given in grid units from the top of the safe zone; columns stay
-    // in safe zone width fractions, which already fit the panel.
+    // Every row and column is a multiple of a grid unit, so the interface size
+    // and the resolution are the only inputs to the layout.
     private _make={
         params ["_type","_id","_text","_x","_y","_w","_h"];
-        private _c=_d ctrlCreate [_type,_id]; _c ctrlSetPosition [safeZoneX+_x*safeZoneW,safeZoneY+_y*BRP_gridH,_w*safeZoneW,_h*BRP_gridH];
+        private _c=_d ctrlCreate [_type,_id]; _c ctrlSetPosition [safeZoneX+_x*BRP_gridW,safeZoneY+_y*BRP_gridH,_w*BRP_gridW,_h*BRP_gridH];
         _c ctrlSetFontHeight (BRP_fontPanel*BRP_gridH); _c ctrlSetText _text; _c ctrlCommit 0; _c
     };
-    private _bg=["RscText",1050,"",0.025,0.6,0.61,1.6] call _make; _bg ctrlSetBackgroundColor [0.018,0.027,0.033,0.95];
+    private _bg=["RscText",1050,"",1.0,0.6,24.4,1.6] call _make; _bg ctrlSetBackgroundColor [0.018,0.027,0.033,0.95];
     {_x params ["_id","_label","_key","_left","_width"];
         private _c=["RscButton",_id,_label,_left,0.75,_width,1.3] call _make;
         _c setVariable ["BRP_panelName",_key];
         _c ctrlAddEventHandler ["ButtonClick",{private _c=_this select 0; [ctrlParent _c,_c getVariable "BRP_panelName"] call BRP_fnc_panel;}];
-    } forEach [[1051,"Players","players",0.030,0.070],[1053,"Environment","lighting",0.105,0.100],[1056,"Subject lights","subjects",0.210,0.1225],[1057,"Controls","controls",0.3375,0.0775]];
-    private _status=["RscText",1054,"",0.42,0.8,0.105,1.2] call _make; _status ctrlSetTextColor [0.65,0.78,0.8,1];
-    private _free=["RscButton",1055,"Manual [M]",0.53,0.75,0.0875,1.3] call _make;
+    } forEach [[1051,"Players","players",1.2,2.8],[1053,"Environment","lighting",4.2,4.0],[1056,"Subject lights","subjects",8.4,4.9],[1057,"Controls","controls",13.5,3.1]];
+    private _status=["RscText",1054,"",16.8,0.8,4.2,1.2] call _make; _status ctrlSetTextColor [0.65,0.78,0.8,1];
+    private _free=["RscButton",1055,"Manual [M]",21.2,0.75,3.5,1.3] call _make;
     _free ctrlSetTooltip "Return to the free camera";
     _free ctrlAddEventHandler ["ButtonClick",{ call BRP_fnc_freeCamera; BRP_followLast=[]; BRP_navMessage="Free camera. WASD and Q/Z.";}];
-    private _panel=["RscText",1000,"",0.025,2.25,0.29,15.05] call _make; _panel ctrlSetBackgroundColor [0.018,0.027,0.033,0.96];
-    private _title=["RscText",1001,"PLAYERS",0.037,2.32,0.21,1.5] call _make; _title ctrlSetTextColor [0.55,0.86,0.82,1]; _title ctrlSetFontHeight (BRP_fontHeading*BRP_gridH);
-    private _refresh=["RscButton",1002,"Refresh",0.248,2.45,0.06,1.2] call _make;
+    private _panel=["RscText",1000,"",1.0,2.25,11.6,15.05] call _make; _panel ctrlSetBackgroundColor [0.018,0.027,0.033,0.96];
+    private _title=["RscText",1001,"PLAYERS",1.5,2.32,8.4,1.5] call _make; _title ctrlSetTextColor [0.55,0.86,0.82,1]; _title ctrlSetFontHeight (BRP_fontHeading*BRP_gridH);
+    private _refresh=["RscButton",1002,"Refresh",9.9,2.45,2.4,1.2] call _make;
     _refresh ctrlSetTooltip "Sort again by the distance from the camera. The order stays steady while you select a player.";
     _refresh ctrlAddEventHandler ["ButtonClick",{private _d=ctrlParent (_this select 0); _d setVariable ["BRP_navNext",0]; _d setVariable ["BRP_navForce",true];}];
-    ["RscText",1012,"Search",0.037,3.89,0.065,1.0] call _make;
-    private _search=["RscEdit",1003,BRP_navSearch,0.105,3.89,0.198,1.0] call _make; _search ctrlSetTooltip "Search player name. Clear this field to show everyone.";
+    ["RscText",1012,"Search",1.5,3.89,2.6,1.0] call _make;
+    private _search=["RscEdit",1003,BRP_navSearch,4.2,3.89,7.9,1.0] call _make; _search ctrlSetTooltip "Search player name. Clear this field to show everyone.";
     _search ctrlAddEventHandler ["KeyUp",{BRP_navSearch=ctrlText (_this select 0); (ctrlParent (_this select 0)) setVariable ["BRP_navNext",0];}];
-    private _sort=["RscCombo",1004,"",0.037,4.96,0.165,1.0] call _make;
+    private _sort=["RscCombo",1004,"",1.5,4.96,6.6,1.0] call _make;
     {_sort lbAdd _x;} forEach ["Closest to camera","Player name"]; _sort lbSetCurSel BRP_navSort;
     _sort ctrlAddEventHandler ["LBSelChanged",{BRP_navSort=_this select 1;private _d=ctrlParent (_this select 0);_d setVariable ["BRP_navNext",0];_d setVariable ["BRP_navForce",true];}];
-    private _dead=["RscButton",1005,"Living only",0.21,4.96,0.093,1.0] call _make;
+    private _dead=["RscButton",1005,"Living only",8.4,4.96,3.7,1.0] call _make;
     _dead ctrlSetTooltip "Show dead players as well as living and downed players.";
     _dead ctrlAddEventHandler ["ButtonClick",{BRP_navDead=!BRP_navDead;(ctrlParent (_this select 0)) setVariable ["BRP_navNext",0];}];
-    private _list=["RscListbox",1006,"",0.037,6.03,0.266,6.0] call _make;
+    private _list=["RscListbox",1006,"",1.5,6.03,10.6,6.0] call _make;
     _list ctrlSetBackgroundColor [0.025,0.04,0.048,1]; _list ctrlSetTooltip "Select a player, then press Jump or Follow. A double-click jumps and follows. The distance is from your camera.";
     _list ctrlAddEventHandler ["LBSelChanged",{private _c=_this select 0;if (!((ctrlParent _c) getVariable ["BRP_navSync",false]) && {(_this select 1)>=0}) then {BRP_navSelected=_c lbValue (_this select 1);};}];
     _list ctrlAddEventHandler ["LBDblClick",{private _c=_this select 0;private _row=_this select 1;if (_row>=0) then {[_c lbValue _row,true] call BRP_fnc_navGo;};}];
-    {private _c=["RscButton",1007+_forEachIndex,_x,0.037+_forEachIndex*0.091,12.1,0.084,1.2] call _make;
+    {private _c=["RscButton",1007+_forEachIndex,_x,1.5+_forEachIndex*3.6,12.1,3.4,1.2] call _make;
         _c ctrlAddEventHandler ["ButtonClick",[{[BRP_navSelected,false] call BRP_fnc_navGo;},{[BRP_navSelected,true] call BRP_fnc_navGo;},{call BRP_fnc_navBack;}] select _forEachIndex];
     } forEach ["Jump","Follow","Back"];
-    private _hint=["RscText",1010,"Double-click a player to follow.",0.037,13.37,0.266,0.8] call _make; _hint ctrlSetFontHeight (BRP_fontPanel*BRP_gridH); _hint ctrlSetTextColor [0.65,0.78,0.8,1];
-    private _message=["RscText",1011,"",0.037,14.24,0.266,0.8] call _make;
-    {private _b=["RscButton",1250+_forEachIndex,_x,0.037+0.09*_forEachIndex,15.11,0.086,1.2] call _make;
+    private _hint=["RscText",1010,"Double-click a player to follow.",1.5,13.37,10.6,0.8] call _make; _hint ctrlSetFontHeight (BRP_fontPanel*BRP_gridH); _hint ctrlSetTextColor [0.65,0.78,0.8,1];
+    private _message=["RscText",1011,"",1.5,14.24,10.6,0.8] call _make;
+    {private _b=["RscButton",1250+_forEachIndex,_x,1.5+_forEachIndex*3.6,15.11,3.4,1.2] call _make;
        _b setVariable ["DRC_mode",["gun","vehicle","walk"] select _forEachIndex];
        _b ctrlAddEventHandler ["ButtonClick",{if ([(_this select 0) getVariable "DRC_mode"] call DRC_fnc_mode) then {closeDialog 0}}];
     } forEach ["Gun","Vehicle","Shoulder"];
-    ["RscText",1253,"Shoulder motion",0.037,16.38,0.123,0.8] call _make;
-    private _s=["RscXSliderH",1254,"",0.161,16.38,0.141,0.8] call _make;
+    ["RscText",1253,"Shoulder motion",1.5,16.38,4.9,0.8] call _make;
+    private _s=["RscXSliderH",1254,"",6.4,16.38,5.6,0.8] call _make;
     _s sliderSetRange [0,200]; _s sliderSetSpeed [5,20]; _s sliderSetPosition (100*DRC_motion);
     _s ctrlAddEventHandler ["SliderPosChanged",{DRC_motion=round (_this select 1)/100}];
     [_d,_make] call BRP_fnc_controlGuide;

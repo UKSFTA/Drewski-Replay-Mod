@@ -2,9 +2,9 @@ BRP_fnc_toggleLighting={params ["_d"]; [_d,["lighting", "players"] select ((_d g
 };
 BRP_fnc_compactLighting={
     params ["_d"];
-    private _old=[safeZoneX+0.035*safeZoneW,safeZoneY+0.06*safeZoneH];
+    private _old=[safeZoneX+1.4*BRP_gridW,safeZoneY+1.5*BRP_gridH];
     {private _c=_d displayCtrl _x; private _p=ctrlPosition _c;
-        _c ctrlSetPosition [safeZoneX+0.025*safeZoneW+((_p select 0)-(_old select 0)),safeZoneY+0.09*safeZoneH+((_p select 1)-(_old select 1)),(_p select 2),(_p select 3)];
+        _c ctrlSetPosition [safeZoneX+1.0*BRP_gridW+((_p select 0)-(_old select 0)),safeZoneY+2.25*BRP_gridH+((_p select 1)-(_old select 1)),(_p select 2),(_p select 3)];
         // The lighting panel lays out its own rows in lighting.sqf at 0.4 grid
         // units, so its font stays on that tier here. Raising it alone would
         // overlap rows this file does not place.
@@ -37,7 +37,8 @@ BRP_fnc_compactTimeline={
         [102,1.48,20.95,37.0,0.85,0.46],
         [105,1.48,21.85,37.0,0.85,0.46],
         [104,1.48,22.75,37.0,0.9,0.46],
-        [103,1.48,23.7,37.0,0.95,0.46]
+        [103,1.48,23.7,37.0,0.95,0.46],
+        [121,14.4,10.5,11.2,2.25,0.55]
     ];
     (_d displayCtrl 100) ctrlSetBackgroundColor [0.018,0.027,0.033,0.92];
     if (_interactive) then {

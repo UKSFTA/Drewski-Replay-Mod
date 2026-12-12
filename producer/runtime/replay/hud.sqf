@@ -1,6 +1,11 @@
-// Interface metrics. Arma sizes its own dialogs from one grid unit, so the HUD
-// is written in that unit instead of in bare screen fractions: one grid unit is
-// 1/25 of the safe zone height and 1/40 of its width.
+// Interface metrics. This display's space is measured in absolute units, whose
+// height is safeZoneH: a control at value v draws at v/safeZoneH of the window,
+// which is why vanilla fills the screen with h = safeZoneH. A size that is a
+// fraction of the safe zone therefore carries the factor: one grid unit is
+// safeZoneH/25 in height and safeZoneW/40 in width.
+// Measured at safeZoneH 1.176 in a 768-tall window: band 7.2 units draws 217 px
+// (0.283 of the window, stated 0.288); the same band without the factor draws
+// 190 px (0.247), so the factor is required, not a double count.
 BRP_gridH = safeZoneH/25;
 BRP_gridW = safeZoneW/40;
 // A future user-tunable interface size would replace these five tiers, read
@@ -13,7 +18,29 @@ BRP_fontGuide = 0.6;      // control guide, 18 rows in one column
 // The band is anchored to a fixed bottom line and measured in grid units, so it
 // keeps its proportion at every interface size and cannot pass the safe zone.
 BRP_uiBandHeight = 4.9;
-diag_log format ["Drewski Replay Mod interface: safeZone=%1x%2 grid=%3 band=%4",safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
+// The safe zone the band was built from. A window resize, a new interface size
+// or a monitor with other scaling moves it, and the band is laid out again.
+BRP_uiSafeZone=[safeZoneW,safeZoneH];
+diag_log format ["Drewski Replay Mod interface: safeZone=%1x%2 grid=%3 band=%4 of the window (space height=%5)",safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH,safeZoneH];
+BRP_fnc_uiFollowSafeZone = {
+    private _now=[safeZoneW,safeZoneH];
+    if (_now isEqualTo BRP_uiSafeZone) exitWith {};
+    private _was=BRP_uiSafeZone;
+    BRP_uiSafeZone=_now;
+    BRP_gridH=safeZoneH/25; BRP_gridW=safeZoneW/40;
+    // The band is committed from its table, so it is laid out again in place.
+    // The controls dialog creates its panels once, at open time, so it is
+    // rebuilt; the selection, the search text and the roster scroll are globals
+    // and survive the rebuild.
+    private _overlay=uiNamespace getVariable ["BRP_overlay",displayNull];
+    if (!isNull _overlay) then {[_overlay,false] call BRP_fnc_compactTimeline;};
+    if (BRP_cursor) then {
+        closeDialog 0; BRP_cursor=false;
+        [] spawn {if (BRP_hud) then {call BRP_fnc_openControls;};};
+    };
+    diag_log format ["Drewski Replay Mod interface: safeZone %1x%2 -> %3x%4 grid=%5 band=%6 of the window",_was select 0,_was select 1,safeZoneW,safeZoneH,BRP_gridH,BRP_uiBandHeight*BRP_gridH];
+};
+
 BRP_fnc_clock = {
     params ["_ms"];
     private _s=floor (_ms/1000); private _m=floor (_s/60); private _h=floor (_m/60);
@@ -38,7 +65,6 @@ BRP_fnc_buildHud = {
     // Every band position and font belongs to BRP_fnc_compactTimeline, which
     // owns the band in grid units, so this function creates the controls and
     // sets their text and colour only.
-    private _g=BRP_gridH; private _gw=BRP_gridW;
     private _bg=_display ctrlCreate ["RscText",100]; _bg ctrlSetBackgroundColor [0.015,0.025,0.032,0.9];
     private _title=_display ctrlCreate ["RscText",101]; _title ctrlSetTextColor [0.7,0.88,0.89,1];
     private _bar=_display ctrlCreate [["RscProgress", "RscXSliderH"] select (_interactive),102];
@@ -49,7 +75,7 @@ BRP_fnc_buildHud = {
     private _range=_display ctrlCreate ["RscText",105]; _range ctrlSetTextColor [0.5,0.65,0.68,1];
     _bar ctrlSetTooltip "Drag to move through the replay. The mouse wheel zooms the timeline around the playhead.";
     private _help=_display ctrlCreate ["RscText",103]; _help ctrlSetTextColor [0.65,0.72,0.76,1]; _help ctrlSetText "Tab menus | H opens the controls guide.";
-    private _paused=_display ctrlCreate ["RscStructuredText",121]; _paused ctrlSetPosition [safeZoneX+14.4*_gw,safeZoneY+10.5*_g,11.2*_gw,2.25*_g]; _paused ctrlSetBackgroundColor [0.015,0.025,0.032,0.75]; _paused ctrlSetStructuredText parseText "<t align='center' shadow='2' size='2.6' color='#FFFFFF'>PAUSED</t>"; _paused ctrlCommit 0;
+    private _paused=_display ctrlCreate ["RscStructuredText",121]; _paused ctrlSetBackgroundColor [0.015,0.025,0.032,0.75]; _paused ctrlSetStructuredText parseText "<t align='center' shadow='2' size='2.6' color='#FFFFFF'>PAUSED</t>"; _paused ctrlCommit 0;
     if (_interactive) then {
         {
             _x params ["_label","_action"];
