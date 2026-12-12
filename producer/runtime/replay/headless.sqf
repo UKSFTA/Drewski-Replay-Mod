@@ -57,10 +57,25 @@ BRP_origin = [BRP_manifest select 7] call BRP_fnc_worldPosition;
 
 // State pair for every variable the shared machinery reads. It is the same set
 // the viewer bootstrap states, minus the camera, HUD and selection fields.
-BRD_on=false; BRS_on=false; BRS_actor=-1; BRS_partner=-1;
+BRD_on=false; BRS_on=false; BRS_actor=-1; BRS_partner=-1; DRC_subject=-1; BRP_navSelected=-1;
 BRP_time = 0; BRP_rates=[0.1,0.25,0.5,1,2,4]; BRP_rate = 1; BRP_timeRemainder=0;
 BRP_playing = false; BRP_loading = true; BRP_running = true;
-BRP_hud = false; BRP_cursor = false; BRP_selected = -1; BRP_follow = -1;
+BRP_hud = false; BRP_cursor = false;
+// Camera fields the shared range code reads. There is no camera, so the values
+// are the viewer's defaults. BRP_camera is one invisible object at the replay
+// origin: the effect and dust filters read a position from it, so it must be a
+// real object and not a null one.
+BRP_fov=0.75; BRP_fovTarget=0.75; BRP_yaw=0; BRP_pitch=-25; BRP_yawTarget=0; BRP_pitchTarget=-25;
+BRP_camera=createVehicleLocal ["Land_HelipadEmpty_F",[0,0,0],[],0,"CAN_COLLIDE"];
+BRP_camera enableSimulation false; BRP_camera hideObject true;
+BRP_camera setPosASL BRP_origin;
+BRD_subject=-1; BRP_selected = -1; BRP_follow = -1;
+// Lighting and tracer switches the shared files read. Nothing is lit and
+// nothing is drawn, so the values state "off" rather than a default.
+BRP_bulletLines=false; BRP_lightDate=[]; BRP_lightOverride=false;
+// BRP_bakeGroups is not restated: the export writes it into the mission's
+// init.sqf before this file runs, and a guessed count would read the wrong
+// moves page. The static check reads only the runtime, so it does not weigh it.
 BRP_context = createHashMap; BRP_actors = createHashMap; BRP_tracks = createHashMap; BRP_payloads = createHashMap;
 BR89_patrol=[]; BR89_helis=[]; BR89_floods=[]; BR89_startedRigs=createHashMap;
 BRP_missing = []; BRP_events = []; BRP_eventIndex = 0; BRP_chunk = -1; BRP_seekRequest = 0;
@@ -90,6 +105,11 @@ call compile preprocessFileLineNumbers "replay\vehicle-motion.sqf";
 call compile preprocessFileLineNumbers "replay\motion.sqf";
 call compile preprocessFileLineNumbers "replay\aim.sqf";
 call compile preprocessFileLineNumbers "replay\actors.sqf";
+// The raw renderer applies actor transforms only. The viewer wraps it so the
+// recorded building states advance first, and the same wrapper is stated here:
+// a building frame that never runs is a state gap, not a cosmetic one.
+BRV4_fnc_renderActorsBase=BRP_fnc_renderActors;
+BRP_fnc_renderActors={call BRV4_fnc_buildingFrame; call BRV4_fnc_renderActorsBase;};
 call compile preprocessFileLineNumbers "replay\transitions.sqf";
 call compile preprocessFileLineNumbers "replay\animation.sqf";
 call compile preprocessFileLineNumbers "replay\powertrain.sqf";
@@ -130,9 +150,25 @@ BRP_fnc_engineAudioFrame={};
 BRP_fnc_stopEngineAudio={};
 BRP_fnc_whizzFrame={};
 BRP_fnc_clearWhizz={};
+// An engine voice needs an audio device. The state that reaches the actor is
+// unaffected: prepareEngineAudio only opens the source that stopEngineAudio
+// closes, so an empty pair leaves the recorded powertrain applied.
+BRP_fnc_prepareEngineAudio={};
+// A recorded sound event resolves to a sample path. No device plays it, so the
+// path is empty and the caller skips the sound instead of loading it.
+BRP_fnc_audioFile={""};
+// A lamp rig is a placed light. The rig is marked started so the actor loop
+// stops asking, and no light is created.
+BR89_fnc_startLampRig={params ["_name"]; BR89_startedRigs set [_name,true];};
+// The director camera is a client view. BRD_on is false here, so the call is
+// unreachable, and an empty body keeps the name closed on the branch.
+BRD_fnc_reset={};
 
 if (missionNamespace getVariable ["BRP_fidelity",false]) then {
     call compile preprocessFileLineNumbers "replay\fidelity.sqf";
+    // A server fires EachFrame too. The clock loop calls the frame, so the
+    // handler is removed: two drivers would count one frame twice.
+    removeMissionEventHandler ["EachFrame",BRP_fidelityEH];
 };
 
 BRP_status="Reading replay";
@@ -224,6 +260,7 @@ BRP_headlessFrame={
 
 if (missionNamespace getVariable ["BRP_probe",false]) then {
     call compile preprocessFileLineNumbers "replay\probe.sqf";
+    removeMissionEventHandler ["EachFrame",BRP_probeFrameEH];
 };
 
 [] spawn {

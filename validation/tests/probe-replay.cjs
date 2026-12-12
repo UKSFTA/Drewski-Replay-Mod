@@ -12,7 +12,8 @@ const { spawnSync } = require('node:child_process');
 const { member, savePbo, openPbo, unpack } = require('../../producer/portable/lib/pbo-runtime.cjs');
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
-    boundFor, probeCopy, probeInit, parseArguments, settingOf, runtimePlan, checkoutRevision,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, clockOf,
+    runtimePlan, checkoutRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
 
@@ -75,7 +76,7 @@ function row(result, check) {
     ok(result.pass, 'the healthy record passes');
     equal(result.code, 0, 'a pass returns 0');
     equal(result.rows.map(entry => entry.check),
-        ['replay start', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'control',
+        ['replay start', 'seek', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'control',
             'frame gap', 'fallback', 'clock', 'log integrity'],
         'the table holds every row in order');
     ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
@@ -403,6 +404,148 @@ function maxGapOf(record) {
     ok(/^BRP_face = "PersianHead_A3_01";$/m.test(pairs), 'the plain assignment keeps the value as stated');
     probeCopy(input, quoted, probe, [{ name: 'BRP_face', value: '"PersianHead_A3_01"' }]);
     ok(fs.existsSync(quoted), 'a copy with a quoted setting is written');
+}
+
+    // 14. `--seek` states the timecode the window starts at, in both forms.
+{
+    const spaced = parseArguments(['node', 's', 'r.pbo', '--seek', '200000']);
+    equal(spaced.seek, 200000, 'the spaced form parses');
+    equal(parseArguments(['node', 's', 'r.pbo', '--seek=1500']).seek, 1500, 'the joined form parses');
+    equal(parseArguments(['node', 's', 'r.pbo']).seek, null, 'no --seek states no seek');
+    equal(parseArguments(['node', 's', 'r.pbo', '--seek=0']).seek, 0, 'a seek of zero is a run from the start');
+    equal(seekOf('  ' + 23500 + ' '), 23500, 'surrounding space is trimmed');
+
+    const refuses = (text, what) => {
+        checks += 1;
+        assert.throws(() => seekOf(text), /./, what);
+    };
+    refuses('later', 'a timecode that is not a number is refused');
+    refuses('', 'an empty timecode is refused');
+    refuses('-1', 'a negative timecode is refused');
+    refuses('1.5', 'a fractional timecode is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--seek']), /not a number/,
+        'a trailing --seek is refused');
+    checks += 1;
+}
+
+    // 15. The seek row states the timecode, and a superseded seek cannot pass.
+{
+    const ended = 1000 + 119000;
+    const seekReport = (change) => {
+        const lines = [
+            line('DRPROBE|limit|240|15|120|60|45', 500),
+            line('DREWSKI_WARMUP|classes=3|anims=0|sounds=0|particles=2|ms=41', 950),
+            line('DRPROBE|ready|1200|320000|6|0', 1000),
+            line('DRPROBE|seek|200000|1', 1050),
+            line('DRPROBE|seeked|200000|1', 9000),
+            line('DRPROBE|step|t1|201000|60|5000', 10000),
+            line('DRPROBE|step|t5|205000|60|60', 14000),
+            line('DRPROBE|step|t10|210000|60|58', 19000),
+            line('DRPROBE|end|320000|duration|1|1', ended),
+            line('DRPROBE|stopping|duration|320000', ended)
+        ];
+        return change === undefined ? lines : change(lines);
+    };
+    const drop = (mark) => (lines) => lines.filter(entry => !entry.text.includes(mark));
+
+    const passed = judge(parseLines(seekReport()), { seek: 200000 });
+    equal(row(passed, 'seek').ok, true, 'a seek that landed on its generation passes');
+    ok(/started at 200000 ms/.test(row(passed, 'seek').measured), 'the row states the timecode it started at');
+    ok(/generation 1 to 1/.test(row(passed, 'seek').measured), 'the row states the generation it held');
+    ok(passed.pass, 'a seek run reaches a pass');
+    const clock = row(passed, 'clock');
+    ok(/of the window at 200000 ms/.test(clock.expected), 'the clock row states the offset');
+    ok(/from 201000 ms/.test(clock.measured), 'the clock row states the mark the window was weighed from');
+
+    const unstated = judge(parseLines(seekReport()));
+    equal(row(unstated, 'seek').ok, false, 'a seek the run did not ask for fails the row');
+    ok(/UNSTATED SEEK/.test(row(unstated, 'seek').measured), 'the row names it an unstated seek');
+    equal(unstated.code, 4, 'an unstated seek returns 4');
+
+    const absent = judge(parseLines(seekReport(drop('DRPROBE|seek'))), { seek: 200000 });
+    equal(row(absent, 'seek').ok, false, 'a stated seek with no seek mark fails');
+    const unladed = judge(parseLines(seekReport(drop('DRPROBE|seeked'))), { seek: 200000 });
+    equal(row(unladed, 'seek').ok, false, 'a seek that never landed fails');
+    ok(/never landed/.test(row(unladed, 'seek').measured), 'the row states that it never landed');
+
+    const superseeded = judge(parseLines(seekReport(lines => lines.map(entry => entry.text.includes('DRPROBE|seeked|')
+        ? line('DRPROBE|seeked|200000|2', 9000)
+        : entry))), { seek: 200000 });
+    equal(row(superseeded, 'seek').ok, false, 'a seek landed on another generation fails');
+    ok(/SUPERSEDED: asked on generation 1, landed on 2/.test(row(superseeded, 'seek').measured),
+        'the row names the generation that superseded it');
+
+    const later = judge(parseLines(seekReport(lines => lines.map(entry => entry.text.includes('DRPROBE|end|')
+        ? line('DRPROBE|end|320000|duration|3|1', ended)
+        : entry))), { seek: 200000 });
+    equal(row(later, 'seek').ok, false, 'a seek superseded inside the window fails');
+    ok(/SUPERSEDED IN THE WINDOW/.test(row(later, 'seek').measured),
+        'the row states that the window ended on another generation');
+
+    const early = judge(parseLines(seekReport(lines => lines.map(entry => entry.text.includes('DRPROBE|seeked|')
+        ? line('DRPROBE|seeked|200000|1', 11000)
+        : entry))), { seek: 200000 });
+    equal(row(early, 'seek').ok, false, 'a mark taken before the seek fails');
+    ok(/preceded the seek/.test(row(early, 'seek').measured), 'the row states that the window was not measured');
+
+    const asked = judge(parseLines(seekReport()), { seek: 150000 });
+    equal(row(asked, 'seek').ok, false, 'a window that started elsewhere fails');
+    ok(/seeked to 200000 ms, not 150000 ms/.test(row(asked, 'seek').measured), 'the row names both timecodes');
+
+    const noSeek = judge(parseLines(healthy()));
+    equal(row(noSeek, 'seek').ok, true, 'a run with no seek states that it started at 0 ms');
+    ok(/started at 0 ms/.test(row(noSeek, 'seek').measured), 'the row states the start of a run from zero');
+}
+
+    // 16. The bound follows the window, so a seek shortens it and a stated
+    // bound below it is refused before any client starts.
+{
+    equal(boundFor(320000, 200000), 120 + LOAD_ALLOWANCE + RUN_SLACK, 'a seek bounds the window, not the replay');
+    equal(boundFor(320000, 0), 320 + LOAD_ALLOWANCE + RUN_SLACK, 'a seek of zero bounds the whole replay');
+    equal(boundFor(320000), 320 + LOAD_ALLOWANCE + RUN_SLACK, 'no seek bounds the whole replay');
+    equal(boundFor(null, 200000), DEFAULT_TIMEOUT, 'a replay with no stated duration takes the default');
+    equal(boundFor(320000, 400000), LOAD_ALLOWANCE + RUN_SLACK, 'a seek past the end leaves no window');
+
+    const long = path.join(folder, 'seek.Farabad.pbo');
+    savePbo(long, [
+        member('init.sqf', Buffer.from('BRP_probe = true;\n')),
+        member('replay\\manifest.sqf', Buffer.from('[1,"Farabad","Probe",612000,15000,42,[],[0,0,0],[]]'))
+    ]);
+    const window = 412;
+    const refused = spawnSync(process.execPath, [script, long, '--seek', '200000', '--timeout', '100'], { encoding: 'utf8' });
+    equal(refused.status, 2, 'a stated bound below the seek window is refused with 2');
+    ok(new RegExp('at least ' + (window + LOAD_ALLOWANCE + RUN_SLACK) + ' s').test(refused.stderr),
+        'the refusal states the bound the window needs');
+    ok(/from 200000 ms/.test(refused.stderr), 'the refusal states the timecode the window starts at');
+
+    const beyond = spawnSync(process.execPath, [script, long, '--seek', '700000'], { encoding: 'utf8' });
+    equal(beyond.status, 2, 'a seek past the end is refused with 2');
+    ok(/no window to measure/.test(beyond.stderr), 'a seek past the end is named');
+
+    const narrow = spawnSync(process.execPath, [script, long, '--seek', '611500'], { encoding: 'utf8' });
+    equal(narrow.status, 2, 'a window under a second is refused with 2');
+    ok(/at least 1000 ms/.test(narrow.stderr), 'a narrow window is named');
+}
+
+    // 17. A seek reaches the copy's init.sqf as a statement of its own.
+{
+    const input = path.join(folder, 'seekcopy.Farabad.pbo');
+    savePbo(input, [
+        member('init.sqf', Buffer.from('[] spawn (compile "x");\n')),
+        member('replay\\manifest.sqf', Buffer.from('[1,"Farabad","Probe",320000,15000,42,[],[0,0,0],[]]'))
+    ]);
+    const probe = path.join(__dirname, '..', '..', 'producer', 'runtime', 'replay', 'probe.sqf');
+    const copy = path.join(folder, 'seekcopy-out.Farabad.pbo');
+    probeCopy(input, copy, probe, [{ name: 'BRP_pool', value: 'false' }], false, 200000);
+    const init = unpack(openPbo(copy).find(entry => entry.name.toLowerCase() === 'init.sqf')).toString('utf8');
+    ok(/^BRP_probe = true;$/m.test(init), 'the probe gate is still stated');
+    ok(/^BRP_probeSeek = 200000;$/m.test(init), 'the seek is stated on its own line');
+    ok(init.indexOf('BRP_probeSeek') < init.indexOf('BRP_probeSettings'), 'the seek comes before the settings pairs');
+
+    const plain = path.join(folder, 'seekcopy-none.Farabad.pbo');
+    probeCopy(input, plain, probe, [], false);
+    const plainInit = unpack(openPbo(plain).find(entry => entry.name.toLowerCase() === 'init.sqf')).toString('utf8');
+    ok(!/BRP_probeSeek/.test(plainInit), 'a run with no seek states none');
 }
 
     // 13. `--sound` launches with the device and the default keeps it off.

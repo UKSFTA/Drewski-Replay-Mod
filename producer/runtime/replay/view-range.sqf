@@ -8,7 +8,8 @@ BR102_pins=[];
 BR102_origin=[0,0,0];
 BR102_chunk=-2;
 BR102_fnc_refreshRange={
-    private _cam=getPosASL BRP_camera;
+    // A server has no camera, so the near list is centred on the replay origin.
+    private _cam=if (missionNamespace getVariable ["BRP_headless",false]) then {BRP_origin} else {getPosASL BRP_camera};
     private _radius=(viewDistance min (getObjectViewDistance select 0)) max 1;
     if (isMultiplayer && {!isServer} && {diag_tickTime>=(missionNamespace getVariable ["BR102_settingsDue",0])}) then {
         BR102_settingsDue=diag_tickTime+1;
