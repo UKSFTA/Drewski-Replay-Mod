@@ -9,10 +9,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { member, savePbo } = require('../../producer/portable/lib/pbo-runtime.cjs');
+const { member, savePbo, openPbo, unpack } = require('../../producer/portable/lib/pbo-runtime.cjs');
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
-    boundFor, FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
+    boundFor, probeCopy, parseArguments, settingOf,
+    FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
 
 const script = path.join(__dirname, '..', 'probe-replay.cjs');
@@ -259,6 +260,68 @@ function maxGapOf(record) {
     });
     equal(named.status, 3, 'a missing prerequisite returns 3');
     ok(/Proton is absent/.test(named.stderr), 'the missing prerequisite is named');
+}
+
+// 11. `--set` states a runtime gate, in both argument forms, repeatably.
+{
+    const both = parseArguments(['node', 's', 'r.pbo',
+        '--set', 'BRP_pool=false', '--set=BRP_warmup=false', '--allow-fallback']);
+    equal(both.settings, [{ name: 'BRP_pool', value: 'false' }, { name: 'BRP_warmup', value: 'false' }],
+        'both forms parse and keep their order');
+    equal(both.fallback, 'allow', 'a setting does not disturb another option');
+    equal(parseArguments(['node', 's', 'r.pbo']).settings, [], 'no --set states no setting');
+
+    const spaced = parseArguments(['node', 's', 'r.pbo', '--set', ' BRP_date = [2035,6,6,12,0] ']);
+    equal(spaced.settings, [{ name: 'BRP_date', value: '[2035,6,6,12,0]' }],
+        'surrounding space is trimmed and the value keeps its own');
+
+    const refuses = (pair, what) => {
+        checks += 1;
+        assert.throws(() => settingOf(pair), /./, what);
+    };
+    refuses('noequals', 'a pair with no equals is refused');
+    refuses('1bad=1', 'a name that is not an identifier is refused');
+    refuses('BRP_probe=false', 'the probe gate is refused');
+    refuses('A=', 'a name with no value is refused');
+    refuses('A B=1', 'a name with a space is refused');
+    checks += 1;
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--set']), /none is stated/,
+        'a trailing --set is refused');
+}
+
+// 12. The setting lines land in the copy's init.sqf beside BRP_probe, in order,
+// and every other member is unchanged.
+{
+    const input = path.join(folder, 'plain.Farabad.pbo');
+    const body = 'if (!hasInterface) exitWith {};\n[] spawn (compile preprocessFileLineNumbers "replay\\bootstrap.sqf");\n';
+    savePbo(input, [
+        member('init.sqf', Buffer.from(body)),
+        member('replay\\manifest.sqf', Buffer.from('[1,"Farabad","Probe",1000,15000,42,[],[0,0,0],[]]')),
+        member('replay\\bootstrap.sqf', Buffer.from('// untouched\n'))
+    ]);
+    const copy = path.join(folder, 'copy.Farabad.pbo');
+    const probe = path.join(__dirname, '..', '..', 'producer', 'runtime', 'replay', 'probe.sqf');
+    const settings = [{ name: 'BRP_pool', value: 'false' }, { name: 'BRP_warmup', value: 'false' }];
+    const written = probeCopy(input, copy, probe, settings);
+    equal(written.injected, 2, 'the copy counts the edited init and the added probe');
+
+    const members = openPbo(copy);
+    const init = unpack(members.find(entry => entry.name.toLowerCase() === 'init.sqf')).toString('utf8');
+    equal(init,
+        '// Probe copy: the replay starts and ends itself and states what it did.\n'
+        + 'BRP_probe = true;\nBRP_pool = false;\nBRP_warmup = false;\n'
+        + 'call compile preprocessFileLineNumbers "replay\\probe.sqf";\n'
+        + body,
+        'the settings follow BRP_probe and the archived init follows them');
+    ok(members.some(entry => entry.name.toLowerCase() === 'replay\\probe.sqf'), 'the probe mode is added');
+    equal(unpack(members.find(entry => entry.name.toLowerCase() === 'replay\\manifest.sqf')).toString('utf8'),
+        '[1,"Farabad","Probe",1000,15000,42,[],[0,0,0],[]]', 'another member is unchanged');
+
+    const bare = path.join(folder, 'bare.Farabad.pbo');
+    probeCopy(input, bare, probe, []);
+    const bareInit = unpack(openPbo(bare).find(entry => entry.name.toLowerCase() === 'init.sqf')).toString('utf8');
+    ok(!/BRP_pool/.test(bareInit) && /BRP_probe = true;/.test(bareInit),
+        'a run with no --set injects the probe gate alone');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });

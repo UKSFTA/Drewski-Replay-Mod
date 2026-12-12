@@ -3,14 +3,16 @@
 // end, one verdict read from the report the replay wrote.
 //
 // Usage: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>]
+//        [--set NAME=VALUE]...
 //
 // Exit 0 pass, 2 an input the run cannot read, 3 a prerequisite the run names,
 // 4 a probe that failed.
 //
 // The mission this run plays is a copy of the input that differs in one
-// member: `init.sqf` gains `BRP_probe = true;` as its first line. The runtime
-// compiles `replay\probe.sqf` only when that mission variable is true, and it
-// defaults to false, so a normal replay never sees the probe. Nothing else in
+// member: `init.sqf` gains `BRP_probe = true;` and one line per `--set`, so a
+// run can turn a runtime gate off without a code change. The runtime compiles
+// `replay\probe.sqf` only when the mission variable is true, and it defaults to
+// false, so a normal replay never sees the probe. Nothing else in
 // the copy is touched, and no recording, conversion or playback path changes.
 //
 // The copy is packed with the repository's own PBO writer, so the run writes
@@ -457,13 +459,41 @@ function resolveMod(work, stated) {
 // repository ships, and the init states the variable it gates on and compiles
 // it. The replay's own playback code is untouched.
 const PROBE_FILE = 'replay\\probe.sqf';
+
 // The copy differs in two members and in nothing else. It sets the variable the
-// probe mode gates on, and it compiles the probe mode. Every pass the release
-// runs is left on, because the warm pass is where the last two runtime faults
-// lived and a probe that skipped it would not have found them.
-const PROBE_INIT = '// Probe copy: the replay starts and ends itself and states what it did.\n'
-    + 'BRP_probe = true;\n'
-    + 'call compile preprocessFileLineNumbers "' + PROBE_FILE + '";\n';
+// probe mode gates on, it states each setting the run names, and it compiles the
+// probe mode. Every pass the release runs is left on, because the warm pass is
+// where the last two runtime faults lived and a probe that skipped it would not
+// have found them.
+function probeInit(settings) {
+    const stated = (settings || [])
+        .map(setting => setting.name + ' = ' + setting.value + ';\n')
+        .join('');
+    return '// Probe copy: the replay starts and ends itself and states what it did.\n'
+        + 'BRP_probe = true;\n'
+        + stated
+        + 'call compile preprocessFileLineNumbers "' + PROBE_FILE + '";\n';
+}
+
+// A `--set` pair states a mission variable and the SQF value it takes. The name is
+// an identifier so the line it writes is a statement, and the probe's own gate is
+// refused because a run that turned it off could never report what it measured.
+function settingOf(pair) {
+    if (typeof pair !== 'string') throw new Absent('--set states NAME=VALUE, and none is stated');
+    const at = pair.indexOf('=');
+    if (at <= 0) throw new Absent('a setting is NAME=VALUE, and `' + pair + '` is not');
+    const name = pair.slice(0, at).trim();
+    const value = pair.slice(at + 1).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        throw new Absent('a setting name is an identifier, and `' + name + '` is not');
+    }
+    if (name === 'BRP_probe') {
+        throw new Absent('BRP_probe is the probe gate and cannot be set');
+    }
+    if (value === '') throw new Absent('the setting `' + name + '` states no value');
+    return { name, value };
+}
+
 
 // A replay embeds the runtime it was exported with, so an archive can hold code
 // from before a fix. The warm-up pass is the one file the copy takes from this
@@ -482,7 +512,7 @@ function shippedRuntime() {
     return files;
 }
 
-function probeCopy(input, destination, probeSource) {
+function probeCopy(input, destination, probeSource, settings) {
     const entries = openPbo(input);
     const named = entries.find(entry => entry.name.toLowerCase() === 'init.sqf');
     if (named === undefined) throw new Absent('the replay holds no init.sqf, so it is not an exported replay mission');
@@ -497,7 +527,7 @@ function probeCopy(input, destination, probeSource) {
         const key = entry.name.toLowerCase();
         if (entry === named) {
             changed += 1;
-            written.push(member(entry.name, Buffer.concat([Buffer.from(PROBE_INIT), data])));
+            written.push(member(entry.name, Buffer.concat([Buffer.from(probeInit(settings)), data])));
         } else if (key === PROBE_FILE.toLowerCase()) {
             changed += 1;
             written.push(member(entry.name, probe));
@@ -663,7 +693,7 @@ function capture(paths, name) {
 function parseArguments(argv) {
     const options = {
         replay: '', keep: false, capture: false, fallback: 'strict',
-        timeout: DEFAULT_TIMEOUT, stated: false, mod: ''
+        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: []
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -680,6 +710,8 @@ function parseArguments(argv) {
         }
         else if (argument === '--mod') options.mod = rest[index += 1] || '';
         else if (argument.startsWith('--mod=')) options.mod = argument.split('=')[1];
+        else if (argument === '--set') options.settings.push(settingOf(rest[index += 1]));
+        else if (argument.startsWith('--set=')) options.settings.push(settingOf(argument.slice('--set='.length)));
         else if (argument.startsWith('--')) throw new Absent('unknown option `' + argument + '`');
         else if (options.replay === '') options.replay = argument;
         else throw new Absent('one replay at a time, and `' + argument + '` is a second');
@@ -700,7 +732,7 @@ function main(argv) {
         return 2;
     }
     if (options.replay === '') {
-        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>]');
+        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>] [--set NAME=VALUE]...');
         return 2;
     }
     const input = path.resolve(options.replay);
@@ -765,7 +797,7 @@ function main(argv) {
         const world = worldOf(input, entries);
         const name = 'ReplayProbe.' + world;
         const mission = path.join(area, name + '.pbo');
-        const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'));
+        const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'), options.settings);
 
         // The bound comes from the copy's own manifest, element 3, so a stated
         // bound that cannot outlast the replay is refused before the client
@@ -798,6 +830,9 @@ function main(argv) {
         console.log('  copy     ' + mission);
         console.log('  inject   BRP_probe = true and the probe call in init.sqf, replay\\probe.sqf added ('
             + copy.members + ' members repacked, ' + copy.injected + ' changed)');
+        for (const setting of options.settings) {
+            console.log('  set      ' + setting.name + ' = ' + setting.value);
+        }
         console.log('  runtime  ' + copy.refreshed + ' of ' + copy.shipped
             + ' file from producer/runtime/replay replaces the archive copy (' + SHIPPED.join(', ') + ')');
         console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
@@ -911,5 +946,6 @@ if (require.main === module) {
 
 module.exports = {
     parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
-    boundFor, FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
+    boundFor, probeCopy, probeInit, parseArguments, settingOf,
+    FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 };
