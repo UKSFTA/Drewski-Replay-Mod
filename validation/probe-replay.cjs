@@ -23,6 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { openPbo, unpack, member, savePbo } = require('../producer/portable/lib/pbo-runtime.cjs');
+const { revision: manifestRevision } = require('../producer/portable/lib/replay-manifest.cjs');
 
 const STEAM_APP = '107410';
 const GAME_NAME = 'Arma 3';
@@ -256,6 +257,13 @@ function judge(record, options) {
             : record.ready.actors + ' actors, ' + record.ready.entities + ' entities, '
                 + Math.round(record.ready.durationMs / 1000) + ' s',
         record.ready !== null);
+
+    // The runtime row is a statement, not a gate: a shipped file or a kept
+    // archive is always reported, so a run can never ship one in silence.
+    add('runtime',
+        'the policy stated, and what it did',
+        (options && options.runtime) || 'no policy stated',
+        true);
 
     const warm = record.warm;
     const warmOk = warm !== null
@@ -512,7 +520,67 @@ function shippedRuntime() {
     return files;
 }
 
-function probeCopy(input, destination, probeSource, settings) {
+// The revision this checkout states, or empty when the file that states it is
+// absent, which is stated in the runtime row and never fails the run.
+function checkoutRevision() {
+    const file = path.join(REPO, 'producer/runtime/replay/version.sqf');
+    if (!fs.existsSync(file)) return { revision: '', absent: true };
+    const found = fs.readFileSync(file, 'utf8').match(/BRP_runtimeRevision\s*=\s*"([^"]*)"/);
+    return { revision: found === null ? '' : found[1], absent: found === null };
+}
+
+// The revision the archive states, as the exporter wrote it in the manifest.
+function archiveRevision(entries) {
+    const manifest = entries.find(entry => entry.name.toLowerCase() === 'replay\\manifest.sqf');
+    if (manifest === undefined) return '';
+    return manifestRevision(unpack(manifest).toString('utf8'));
+}
+
+// What the run does about the runtime: ship the checkout's files over the
+// archive's, or weigh the archive exactly as it was built. The decision is
+// always stated, because a silent ship would let a stale replay pass.
+function runtimePlan(policy, archive, checkout) {
+    const revision = checkout.revision;
+    const states = checkout.absent
+        ? 'the checkout states no producer/runtime/replay/version.sqf'
+        : 'checkout ' + revision;
+    if (policy === 'archive') {
+        return {
+            ship: false,
+            text: 'policy archive: the replay was weighed as built, archive '
+                + (archive === '' ? 'states no revision' : archive) + ', ' + states
+        };
+    }
+    if (policy === 'checkout') {
+        return {
+            ship: true,
+            text: 'policy checkout: ' + SHIPPED.length + ' file(s) shipped from the checkout, archive '
+                + (archive === '' ? 'states no revision' : archive) + ', ' + states
+        };
+    }
+    if (checkout.absent) {
+        return {
+            ship: true,
+            text: 'policy auto: ' + states + ', so ' + SHIPPED.length + ' file(s) shipped, archive '
+                + (archive === '' ? 'states no revision' : archive)
+        };
+    }
+    if (archive === revision) {
+        return {
+            ship: false,
+            text: 'policy auto: archive matches ' + revision + ', nothing shipped'
+        };
+    }
+    return {
+        ship: true,
+        text: 'policy auto: ' + (archive === ''
+            ? 'the archive states no revision'
+            : 'archive ' + archive + ' differs from ' + revision)
+            + ', shipped ' + SHIPPED.length + ' file(s) from ' + revision + ': ' + SHIPPED.join(', ')
+    };
+}
+
+function probeCopy(input, destination, probeSource, settings, ship) {
     const entries = openPbo(input);
     const named = entries.find(entry => entry.name.toLowerCase() === 'init.sqf');
     if (named === undefined) throw new Absent('the replay holds no init.sqf, so it is not an exported replay mission');
@@ -531,7 +599,7 @@ function probeCopy(input, destination, probeSource, settings) {
         } else if (key === PROBE_FILE.toLowerCase()) {
             changed += 1;
             written.push(member(entry.name, probe));
-        } else if (shipped.has(key)) {
+        } else if (ship && shipped.has(key)) {
             refreshed += 1;
             written.push(member(entry.name, fs.readFileSync(shipped.get(key))));
         } else {
@@ -693,7 +761,7 @@ function capture(paths, name) {
 function parseArguments(argv) {
     const options = {
         replay: '', keep: false, capture: false, fallback: 'strict',
-        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: []
+        timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto'
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -710,6 +778,8 @@ function parseArguments(argv) {
         }
         else if (argument === '--mod') options.mod = rest[index += 1] || '';
         else if (argument.startsWith('--mod=')) options.mod = argument.split('=')[1];
+        else if (argument === '--runtime') options.runtime = rest[index += 1] || '';
+        else if (argument.startsWith('--runtime=')) options.runtime = argument.split('=')[1];
         else if (argument === '--set') options.settings.push(settingOf(rest[index += 1]));
         else if (argument.startsWith('--set=')) options.settings.push(settingOf(argument.slice('--set='.length)));
         else if (argument.startsWith('--')) throw new Absent('unknown option `' + argument + '`');
@@ -717,6 +787,9 @@ function parseArguments(argv) {
         else throw new Absent('one replay at a time, and `' + argument + '` is a second');
     }
     if (options.mod === undefined || options.mod === '') options.mod = '';
+    if (!['auto', 'archive', 'checkout'].includes(options.runtime)) {
+        throw new Absent('--runtime takes auto, archive or checkout, and `' + options.runtime + '` is none of them');
+    }
     if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
         throw new Absent('the timeout must be a positive number of seconds');
     }
@@ -797,7 +870,9 @@ function main(argv) {
         const world = worldOf(input, entries);
         const name = 'ReplayProbe.' + world;
         const mission = path.join(area, name + '.pbo');
-        const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'), options.settings);
+        const plan = runtimePlan(options.runtime, archiveRevision(entries), checkoutRevision());
+        const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'),
+            options.settings, plan.ship);
 
         // The bound comes from the copy's own manifest, element 3, so a stated
         // bound that cannot outlast the replay is refused before the client
@@ -833,8 +908,7 @@ function main(argv) {
         for (const setting of options.settings) {
             console.log('  set      ' + setting.name + ' = ' + setting.value);
         }
-        console.log('  runtime  ' + copy.refreshed + ' of ' + copy.shipped
-            + ' file from producer/runtime/replay replaces the archive copy (' + SHIPPED.join(', ') + ')');
+        console.log('  runtime  ' + plan.text);
         console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
 
         const since = Date.now() - 2000;
@@ -916,7 +990,7 @@ function main(argv) {
         }
 
         const record = report === null ? parseLines([]) : parseReport(fs.readFileSync(report, 'utf8'));
-        const result = judge(record, { fallback: options.fallback });
+        const result = judge(record, { fallback: options.fallback, runtime: plan.text });
         console.log('');
         console.log(table(result));
         if (shots.length !== 0) console.log('  captures ' + shots.join(' '));
@@ -947,5 +1021,6 @@ if (require.main === module) {
 module.exports = {
     parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
     boundFor, probeCopy, probeInit, parseArguments, settingOf,
+    runtimePlan, checkoutRevision, archiveRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 };

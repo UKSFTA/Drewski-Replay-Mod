@@ -12,7 +12,7 @@ const { spawnSync } = require('node:child_process');
 const { member, savePbo, openPbo, unpack } = require('../../producer/portable/lib/pbo-runtime.cjs');
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
-    boundFor, probeCopy, parseArguments, settingOf,
+    boundFor, probeCopy, parseArguments, settingOf, runtimePlan, checkoutRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
 
@@ -75,8 +75,8 @@ function row(result, check) {
     ok(result.pass, 'the healthy record passes');
     equal(result.code, 0, 'a pass returns 0');
     equal(result.rows.map(entry => entry.check),
-        ['replay start', 'warm-up', 'marks', 'replay end', 'safety', 'frame gap', 'fallback',
-            'clock', 'log integrity'],
+        ['replay start', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'frame gap',
+            'fallback', 'clock', 'log integrity'],
         'the table holds every row in order');
     ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
 }
@@ -226,6 +226,45 @@ function maxGapOf(record) {
     ok(/\.\.\./.test(row(judge(parseLines(four.map((body, at) => ({ text: body, at }))),
         { fallback: 'allow' }), 'fallback').measured), 'a run names three classes and states there are more');
     ok(many !== null, 'the allowed policy holds its record');
+}
+
+// 9d. The runtime policy: auto ships only on a mismatch, and nothing ships in
+// silence.
+{
+    const stated = { revision: '20261212.2', absent: false };
+
+    const match = runtimePlan('auto', '20261212.2', stated);
+    equal(match.ship, false, 'auto ships nothing when the revisions match');
+    ok(/matches 20261212\.2/.test(match.text), 'auto states the match');
+    ok(/nothing shipped/.test(match.text), 'auto states that nothing shipped');
+
+    const differ = runtimePlan('auto', '20261211.1', stated);
+    equal(differ.ship, true, 'auto ships when the revisions differ');
+    ok(/differs from 20261212\.2/.test(differ.text), 'auto names the two revisions');
+    ok(/warmup\.sqf/.test(differ.text) && /powertrain\.sqf/.test(differ.text),
+        'auto names the files it shipped');
+
+    const none = runtimePlan('auto', '', stated);
+    equal(none.ship, true, 'auto ships when the archive states no revision');
+    ok(/states no revision/.test(none.text), 'auto states that the archive carries none');
+
+    const kept = runtimePlan('archive', '20261211.1', stated);
+    equal(kept.ship, false, 'archive never ships');
+    ok(/weighed as built/.test(kept.text), 'archive states that the replay was weighed as built');
+
+    const forced = runtimePlan('checkout', '20261212.2', stated);
+    equal(forced.ship, true, 'checkout ships even when the revisions match');
+    ok(/shipped from the checkout/.test(forced.text), 'checkout states what it shipped');
+
+    const absent = runtimePlan('auto', '20261211.1', { revision: '', absent: true });
+    equal(absent.ship, true, 'a checkout with no version file still ships under auto');
+    ok(/no producer\/runtime\/replay\/version\.sqf/.test(absent.text),
+        'a checkout with no version file states that in the row');
+
+    const checkout = checkoutRevision();
+    ok(typeof checkout.revision === 'string', 'the checkout revision reads as a string');
+    ok(checkout.absent === false || checkout.revision === '',
+        'an absent version file is stated and does not throw');
 }
 
 // 10. The command states 2 for an input it cannot read and 3 for a
