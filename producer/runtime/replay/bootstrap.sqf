@@ -179,6 +179,12 @@ call BRP_fnc_warmPass;
 };
 BRP_lastFrame = diag_tickTime;
 BRP_soundVolume=soundVolume; BRP_audioActive=true;
+// Seconds a playback hold may last before it is ignored until the condition
+// clears. A viewer who wants a longer hold has the replay's own pause, which is
+// the space key or the HUD button, so the interrupt display needs no hold that
+// can last for ever.
+BRP_holdLimit=10;
+BRP_holdFrom=-1; BRP_holdWhy=-1; BRP_holdLatched=false;
 BRP_frameEH = addMissionEventHandler ["EachFrame", {
     private _frameStart=diag_tickTime;
     private _frameGap=diag_tickTime-BRP_lastFrame;
@@ -186,7 +192,27 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
     if (!BRP_running) exitWith {};
     private _audio=call BRP_fnc_transportLive;
     if (_audio!=BRP_audioActive) then {0 fadeSound (if (_audio) then {BRP_soundVolume} else {0}); BRP_audioActive=_audio;};
-    if ((!isNull findDisplay 49 || {!isGameFocused}) && {!(uiNamespace getVariable ["BR350_audit",false])}) exitWith {BRP_keys = createHashMap; call BRP_fnc_freezePowertrains;};
+    // Playback holds its clock while the interrupt display is open or the client
+    // has no focus, so a viewer who opens a menu gets a replay that waits. The
+    // hold is bounded: a display nobody closes must not stop the replay for good,
+    // and a run that stopped that way would leave no line saying why. Past the
+    // limit the hold is ignored until the condition clears, and one line states
+    // what held playback and for how long.
+    private _hold = 0;
+    if (!isNull findDisplay 49) then {_hold = 1;};
+    if (_hold == 0 && {!isGameFocused}) then {_hold = 2;};
+    private _holdOn = (_hold != 0) && {!(uiNamespace getVariable ["BR350_audit",false])};
+    if (!_holdOn) then {BRP_holdFrom = -1; BRP_holdLatched = false;};
+    if (_holdOn && {BRP_holdFrom < 0}) then {BRP_holdFrom = diag_tickTime; BRP_holdWhy = _hold;};
+    if (_holdOn && {!BRP_holdLatched} && {(diag_tickTime - BRP_holdFrom) >= BRP_holdLimit}) then {
+        BRP_holdLatched = true;
+        diag_log format ["Drewski Replay Mod playback held %1 s by the %2, resumed",round (diag_tickTime - BRP_holdFrom),["","interrupt display","focus"] select BRP_holdWhy];
+    };
+    if (_holdOn && {!BRP_holdLatched}) exitWith {
+        BRP_keys = createHashMap;
+        call BRP_fnc_freezePowertrains;
+    };
+    if (_holdOn) then {BRP_keys = createHashMap;};
     if (!(call BRP_fnc_transportLive)) then {call BRP_fnc_freezePowertrains;} else {
         if (BRP_loading || {BRP_seekRequest>=0}) then {call BRP_fnc_holdPowertrains;};
     };
