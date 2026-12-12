@@ -645,10 +645,13 @@ BRP_envLogName=""; BRP_envLogApplied=""; BRP_envLogEngine="";
 BRP_envExplained=false;
 BRP_envTolerance=0.01;
 BRP_envWindTolerance=0.5;
-// The tick time the recorded wind last changed. The engine's weather update
-// takes a few seconds to report a new vector, and until it does it reports the
-// previous recording. That lag is the engine catching up, not another system.
-BRP_envWindChanged=0;
+// A difference this large is another system replacing the wind. The engine's
+// own weather model wanders with gusts by about a tenth of the vector, and a
+// recording that changes the wind every second makes the engine lag by about as
+// much again. A replacement is far larger, so the two are told apart by size:
+// any difference is put back, and only a large one is reported.
+BRP_envWindReport=1.5;
+
 BRP_fnc_envText={
     params ["_value"];
     if (_value isEqualType []) then {
@@ -662,12 +665,9 @@ BRP_fnc_envApplied={
     BRP_envTarget set [_name,_value];
     // A setter eases toward its target over the stated transition. Do not
     // compare that value until the ease has finished.
-    BRP_envSettle set [_name,if (_name=="wind") then {diag_tickTime+3} else {diag_tickTime+(_transition max 0)+1}];
-    // The wind reading lags the apply, so take a fresh base at the next pass.
-    if (_name=="wind") then {
-        BRP_envBase deleteAt _name;
-        BRP_envWindChanged=diag_tickTime;
-    };
+    BRP_envSettle set [_name,diag_tickTime+(_transition max 0)+1];
+    // The wind reading lags the apply, so its reference is taken again.
+    if (_name=="wind") then {BRP_envBase deleteAt _name;};
 };
 BRP_fnc_applyEnvironment = {
     params [["_snap",false]];
@@ -715,17 +715,21 @@ BRP_fnc_environmentFrame = {
         if (!(_name in BRP_envTarget) || {_now<(BRP_envSettle getOrDefault [_name,0])}) exitWith {};
         private _target=BRP_envTarget get _name;
         private _differ=false; private _applied=_target; private _shown=_engine;
+        private _report=true;
         if (_name=="wind") then {
             _engine=[_engine select 0,_engine select 1];
             _shown=_engine;
             if (!("wind" in BRP_envBase)) then {
-                // First look after a recorded apply: the engine's own reading
-                // becomes the reference, so its wind model is not mistaken for
-                // another system's change.
+                // First look after an apply: the engine's own reading is the
+                // reference, so its wind model is not mistaken for a change.
                 BRP_envBase set ["wind",_engine];
             } else {
                 private _base=BRP_envBase get "wind";
-                _differ=sqrt ((((_engine select 0)-(_base select 0))^2)+(((_engine select 1)-(_base select 1))^2))>_tolerance;
+                private _shift=sqrt ((((_engine select 0)-(_base select 0))^2)+(((_engine select 1)-(_base select 1))^2));
+                _differ=_shift>_tolerance;
+                // Only a large difference is another system: the engine's own
+                // model and its lag after a recorded change are far smaller.
+                if (_differ && {_shift<=(BRP_envWindReport max (0.6*(sqrt (((_base select 0)^2)+((_base select 1)^2)))) )}) then {_report=false;};
             };
         } else {
             if (_name=="fog") then {
@@ -747,9 +751,6 @@ BRP_fnc_environmentFrame = {
             };
         };
         if (!_differ) exitWith {};
-        // Within ten seconds of a recorded wind change, take a difference as
-        // the engine catching up: reassert it, but do not count or report it.
-        private _report=!(_name=="wind" && {_now<BRP_envWindChanged+10});
         switch (_name) do {
             case "wind": {setWind [_applied select 0,_applied select 1,true];};
             case "fog": {0 setFog _applied;};
