@@ -11,16 +11,28 @@ BAR_writerEH=addMissionEventHandler ["EachFrame", {
     call BAR_fnc_nativePoll;
     private _start=diag_tickTime; private _written=0; private _blocked=BAR_nativeFault;BAR_nativeFromWriter=true;
     private _budget=if (count BAR_queue>4000) then {8} else {4};
-    while {count BAR_queue>0 && {!_blocked} && {_written<512} && {(diag_tickTime-_start)*1000<_budget}} do {
+    // A line is only worth writing when it is nearly full. The queue is drained every
+    // frame otherwise, so a threshold alone never binds and lines stay about 300 bytes.
+    // Hold until the head row is BAR_batchAge old, then write what has accumulated.
+    private _head=if (count BAR_queue>0) then {BAR_queue select 0} else {[]};
+    // Delivery commits write at once so an owner is acknowledged without waiting;
+    // everything else waits for the hold window measured from queue arrival.
+    private _due=false;
+    if (count _head>2) then {
+        if ((_head select 0)=="deliveryCommit") then {_due=true} else {_due=(diag_tickTime-BAR_queueHeadAt)*1000>=BAR_batchAge;};
+    };
+    while {_due && {count BAR_queue>0} && {!_blocked} && {_written<512} && {(diag_tickTime-_start)*1000<_budget}} do {
         private _batch=[]; private _commits=[]; private _chars=30; private _n=0; private _stop=false;
         while {_n<count BAR_queue && {_n<64} && {!_stop}} do {
             private _row=BAR_queue select _n; private _tag=_row select 0;
             if (_tag=="deliveryCommit") then {_commits pushBack (_row select [1]);_n=_n+1;} else {
                 // Cheap size estimates; emit still measures the exact final text and splits oversized packets.
-                private _size=if (_tag=="rm") then {6*count _row+32} else {
+                private _size=if (_tag=="rm") then {56} else {
                     if (_tag=="rs") then {128+4*count (_row select 8)} else {count str _row}
                 };
-                if (_chars+_size>(if (BAR_nativeEnabled) then {30000} else {760}) && {count _batch>0}) then {_stop=true;} else {
+                // Fill to the packet cap less the wrapper and quote allowance; emit still
+                // measures the exact text and splits an oversize packet in halves.
+                if (_chars+_size>(if (BAR_nativeEnabled) then {30000} else {BAR_lineCap-150}) && {count _batch>0}) then {_stop=true;} else {
                     _batch pushBack _row;_chars=_chars+_size+1;_n=_n+1;
                 };
             };
