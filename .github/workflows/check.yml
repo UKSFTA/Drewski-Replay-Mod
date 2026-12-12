@@ -29,6 +29,9 @@ jobs:
           }
   analyze:
     runs-on: ubuntu-latest
+    # Local runs through act need an image that carries pwsh, because the
+    # ubuntu-latest runner image has it preinstalled and act's default image
+    # does not: act -j analyze -P ubuntu-latest=catthehacker/ubuntu:full-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install PSScriptAnalyzer
