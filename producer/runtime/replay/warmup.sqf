@@ -128,7 +128,7 @@ BRP_fnc_collectCloudlets={
             };
         };
     } forEach ["CfgDustEffectsCar","CfgDustEffectsTank","CfgDustEffects"];
-    {"RocketBacksmokeRPG","RocketBacksmokeNLAW"} apply {if (isClass (configFile >> "CfgCloudlets" >> _x)) then {BRP_warmCloudlets set [_x,true];};};
+    ["RocketBacksmokeRPG","RocketBacksmokeNLAW"] apply {if (isClass (configFile >> "CfgCloudlets" >> _x)) then {BRP_warmCloudlets set [_x,true];};};
 };
 // Creating the instance is the warm-up: the cache belongs to the class and the
 // next creation costs 1 to 2 ms. preloadObject is not called because the
