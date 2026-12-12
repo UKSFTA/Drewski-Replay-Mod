@@ -797,8 +797,66 @@ function maxGapOf(record) {
         + '\n"16:28:31 \"DREWSKI_ENV|drift=wind|applied=1.591,3.117|engine=0.647,1.089|count=1\""',
         { drift: target });
     equal(stated.line, true, 'the runtime drift line is noticed when it is present');
+    equal(stated.corrections, 1, 'the row counts the correction the runtime wrote');
+    ok(/, 1 correction,/.test(stated.measured), 'the row states one correction');
+    const silent = driftJudgement(window([[1.592, 3.117], [0.6, 1.2], [1.5, 3.0]]), { drift: target });
+    equal(silent.corrections, 0, 'a run with no runtime line counts no correction');
+    ok(/, 0 corrections,/.test(silent.measured), 'a silent run is stated as 0 corrections');
     equal(driftOf('1.591,3.117').length, 2, 'a drift vector is two numbers');
     assert.throws(() => driftOf('1.5'), /--drift/, 'a drift vector of one number is refused');
+}
+
+    // 18. The correction line reports the first correction of an episode and is
+    // throttled to one line per ten seconds. This mirrors the report block in
+    // producer/runtime/replay/actors.sqf.
+{
+    const source = fs.readFileSync(path.join(__dirname, '..', '..', 'producer', 'runtime', 'replay', 'actors.sqf'), 'utf8');
+    ok(source.includes('BRP_envReportDue=_now+10;'), 'the report block is throttled to ten seconds');
+    ok(source.includes('BRP_envReportDue=_now+30;') === false, 'the thirty second report window is gone');
+    ok(source.includes('BRP_envWindReport') === false, 'the proportional report gate is gone');
+    ok(source.includes('if (!_drifted) then {BRP_envReported=false;};'), 'a quiet pass closes the episode');
+    ok(/DREWSKI_ENV\|drift=%1\|applied=%2\|engine=%3\|gap=%4\|count=%5/.test(source),
+        'the line states the recorded vector, the engine reading, the gap and the count');
+
+    function watchdog() {
+        const state = { due: 0, at: 0, count: 0, reported: false };
+        return (at, replaced) => {
+            if (!replaced) {
+                state.reported = false;
+                return null;
+            }
+            if (state.reported || at < state.due) return null;
+            state.reported = true;
+            state.due = at + 10;
+            state.count += 1;
+            const gap = state.at > 0 ? Math.round(at - state.at) : 0;
+            state.at = at;
+            return { at, gap, count: state.count };
+        };
+    }
+
+    const once = watchdog();
+    equal(once(1, true), { at: 1, gap: 0, count: 1 }, 'a single replacement reports once');
+    equal(once(2, true), null, 'the same episode does not report again');
+    equal(once(3, false), null, 'a quiet pass closes the episode without a line');
+
+    const later = watchdog();
+    later(1, true);
+    later(2, false);
+    const second = later(12, true);
+    equal(second.count, 2, 'a replacement after the episode closed reports again');
+    equal(second.gap, 11, 'the line states the eleven seconds since the last one');
+
+    const repeated = watchdog();
+    repeated(1, true);
+    repeated(2, false);
+    equal(repeated(3, true), null, 'a replacement two seconds later is throttled out');
+    equal(repeated(12, true).count, 2, 'the throttle releases after ten seconds');
+
+    const quiet = watchdog();
+    const nothing = [];
+    for (let at = 1; at <= 20; at += 1) nothing.push(quiet(at, false));
+    equal(nothing.filter(line => line !== null).length, 0, 'no replacement reports nothing');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });

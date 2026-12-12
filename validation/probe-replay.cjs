@@ -488,6 +488,11 @@ function driftJudgement(text, options) {
     const hold = settings.driftHold || DRIFT_HOLD;
     const read = driftReadings(text);
     const line = /DREWSKI_ENV\|drift=wind\|/.test(String(text));
+    // A silent watchdog cannot be told from a working one unless the row states
+    // how many corrections it wrote: a run with none reads "0 corrections".
+    const corrections = String(text).split(/\r?\n/)
+        .filter(entry => /DREWSKI_ENV\|drift=/.test(entry)).length;
+    const stated = corrections + ' correction' + (corrections === 1 ? '' : 's');
     if (target === undefined || target === null) {
         return { ok: false, measured: 'no recorded vector was stated to weigh against, DREWSKI_ENV|drift '
             + (line ? 'present' : 'absent'), line, window, floor, hold };
@@ -525,9 +530,11 @@ function driftJudgement(text, options) {
         floor,
         hold,
         line,
+        corrections,
         measured: 'worst ' + round(worst) + ' m/s at s=' + worstSecond + ', end ' + round(endShift)
             + ' m/s over ' + inside.length + ' readings in ' + window + ' s (floor ' + floor
-            + ', hold ' + hold + '), DREWSKI_ENV|drift ' + (line ? 'present' : 'absent')
+            + ', hold ' + hold + '), ' + stated
+            + ', DREWSKI_ENV|drift ' + (line ? 'present' : 'absent')
     };
 }
 
