@@ -46,6 +46,15 @@ BRP_fnc_pausedState = {
     if (isNull _badge) exitWith {};
     _badge ctrlShow (!BRP_playing && {!BRP_cursor});
 };
+// A replay that starts paused never crosses the pause transition, so the engine
+// kept simulating water and waves under a frozen clock. The freeze is applied
+// once, when the first frame is up and the replay is not playing.
+BRP_fnc_holdPaused = {
+    if (BRP_playing || {BRP_loading}) exitWith {};
+    if (!isNil "BRP_pausedApplied") exitWith {};
+    BRP_pausedApplied=true;
+    if (isMultiplayer) then {call BRP_fnc_pauseClearEffects;} else {setAccTime 0;};
+};
 BRP_fnc_pause={
     // false pauses, true resumes. The status text goes up before any freeze so
     // it is on screen when frames stop.
@@ -55,6 +64,7 @@ BRP_fnc_pause={
     BRP_playing=_playing;
     call BRP_fnc_pausedState;
     if (_playing) exitWith {
+        BRP_pausedApplied=nil;
         if (!isMultiplayer) then {setAccTime 1;};
         call BRP_fnc_pauseShiftExpiry;
         // Reset after the freeze lifts so the replay clock does not jump.

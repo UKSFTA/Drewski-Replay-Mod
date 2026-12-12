@@ -18,14 +18,28 @@ BRP_fnc_wheel = {
     };
 };
 BRP_fnc_anchor = {
-    params ["_screen"];
-    private _ground=screenToWorld _screen;
-    if (count _ground!=3) exitWith {};
-    _ground set [2,getTerrainHeightASL _ground];
-    if (BRP_camPos distance _ground>20000) exitWith {};
-    BRP_anchor=_ground; BRP_anchorDistance=(BRP_camPos distance _ground) max 1;
-    private _dir=vectorNormalized (_ground vectorDiff BRP_camPos);
-    BRP_yawTarget=(_dir select 0) atan2 (_dir select 1); BRP_pitchTarget=asin (_dir select 2);
+    // The orbit centre is the point the camera is looking at: the first thing
+    // along the view ray. screenToWorld answers for terrain only, so over water
+    // it gave the sea bed and, when the ray missed terrain entirely, the ground
+    // under the camera, which put the orbit in the wrong place at sea.
+    private _dir=[sin BRP_yaw*cos BRP_pitch,cos BRP_yaw*cos BRP_pitch,sin BRP_pitch];
+    private _far=BRP_camPos vectorAdd (_dir vectorMultiply 20000);
+    private _anchor=[];
+    private _surfaces=lineIntersectsSurfaces [BRP_camPos,_far,BRP_camera,objNull,true,1,"GEOM","NONE"];
+    if (_surfaces isNotEqualTo []) then {_anchor=(_surfaces select 0) select 0;};
+    if (_anchor isEqualTo []) then {
+        private _terrain=terrainIntersectASL [BRP_camPos,_far];
+        private _water=[];
+        if ((_dir select 2)<-0.001) then {
+            private _t=(0-(BRP_camPos select 2))/(_dir select 2);
+            if (_t>0) then {_water=BRP_camPos vectorAdd (_dir vectorMultiply _t);};
+        };
+        if (_water isNotEqualTo [] && {(_terrain isEqualTo []) || {(BRP_camPos distance2D _water)<(BRP_camPos distance2D _terrain)}}) then {_anchor=_water;} else {_anchor=_terrain;};
+    };
+    if (_anchor isEqualTo []) then {_anchor=BRP_camPos vectorAdd (_dir vectorMultiply 200);};
+    BRP_anchor=_anchor; BRP_anchorDistance=(BRP_camPos distance _anchor) max 1;
+    private _aim=vectorNormalized (_anchor vectorDiff BRP_camPos);
+    BRP_yawTarget=(_aim select 0) atan2 (_aim select 1); BRP_pitchTarget=asin (_aim select 2);
     BRP_follow=-1; BRP_velocity=[0,0,0];
 };
 BRP_fnc_keyDown = {
