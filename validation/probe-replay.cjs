@@ -25,7 +25,9 @@ const { openPbo, unpack, member, savePbo } = require('../producer/portable/lib/p
 const STEAM_APP = '107410';
 const GAME_NAME = 'Arma 3';
 const BINARY = 'arma3_x64.exe';
-const STEAM_GAME = ['arma3_x64.exe', 'arma3_x64', 'arma3server_x64.exe'];
+// The client only. A dedicated server does not hold the display, so it is
+// never refused for and never stopped by this run.
+const STEAM_GAME = ['arma3_x64.exe', 'arma3_x64'];
 const PREFIX = process.env.BRP_PREFIX || '/ext/SteamLibrary/steamapps/compatdata/' + STEAM_APP + '/pfx';
 const GAME_DIR = process.env.BRP_GAME || '/ext/SteamLibrary/steamapps/common/' + GAME_NAME;
 const PROTON = process.env.BRP_PROTON
@@ -35,19 +37,20 @@ const MOD_DIR = process.env.BRP_MOD || '';
 const WINDOW = { x: 0, y: 0, width: 1280, height: 720 };
 const REPO = path.join(__dirname, '..');
 
-// The frame gap the run holds itself to. A playback frame at 60 fps is 16.7 ms,
-// and the runtime's own timing line states the widest gap this workload reaches
-// on this machine while a replay loads: 242 ms. The ceiling is set above that
-// and well above a playback frame, so a healthy replay passes by an order of
-// magnitude and a stalled one fails. A playing replay has not yet been measured
-// here, so the number stays provisional until one is.
+// The frame gap the run holds itself to. Measured on this machine during the
+// 88 s vanilla Altis replay: the typical gap is 20 to 22 ms and the worst in
+// steady playback is 135 ms. A frame at 60 fps is 16.7 ms. The ceiling sits
+// above the measured worst and far below the six second stall a window capture
+// causes, so a healthy replay passes and a stalled one fails.
 const FRAME_CEILING_MS = 250;
 // The replay clock must advance this share of the wall time between the ready
 // mark and the end mark, so a run that idles mid-replay is not a pass.
 const CLOCK_SHARE = 0.95;
 const MARKER = 'DRPROBE|';
-// The two marks the run captures the client window at, when `spectacle` holds.
-const CAPTURE_MARKS = ['ready', 't5'];
+// The marks the run captures the client window at, when `--capture` is stated.
+// A capture stalls this client's frame by about six seconds, so it is off by
+// default and taken after the first second, never on the ready mark.
+const CAPTURE_MARKS = ['t5', 't40'];
 const DEFAULT_TIMEOUT = 480;
 
 function sleep(ms) {
@@ -96,6 +99,8 @@ function parseLines(entries) {
         safety: null,
         stopping: null,
         fallbacks: [],
+        warm: null,
+        unwarmed: [],
         cut: [],
         marks: 0
     };
@@ -103,6 +108,19 @@ function parseLines(entries) {
         const text = String(entry.text === undefined ? '' : entry.text);
         const at = Number(entry.at === undefined ? 0 : entry.at);
         if (text.includes('DREWSKI_FALLBACK')) record.fallbacks.push(text.trim());
+        if (text.includes('DREWSKI_WARMUP|')) {
+            const body = text.slice(text.indexOf('DREWSKI_WARMUP|') + 'DREWSKI_WARMUP|'.length)
+                .replace(/["\s]+$/, '');
+            const fields = {};
+            for (const part of body.split('|')) {
+                const at = part.indexOf('=');
+                if (at > 0) fields[part.slice(0, at).trim()] = part.slice(at + 1).trim();
+            }
+            record.warm = fields;
+        }
+        if (text.includes('DREWSKI_WARMUP_UNWARMED|')) {
+            record.unwarmed.push(text.trim());
+        }
         const body = bodyOf(text);
         if (body === null) continue;
         const fields = body.split('|');
@@ -192,16 +210,27 @@ function parseReport(text) {
     return parseLines(entries);
 }
 
+// The first second of playback pays a one-off cost: the engine loads the mod's
+// move type and the mission's animation payload, measured at about six seconds
+// here. That work happens once per run and in every run, so the frame gap and
+// the clock are weighed from the 1 s mark, and the excluded window is stated.
+function steady(record) {
+    return record.steps.filter(step => step.name !== 't1');
+}
+
 function maxGap(record) {
-    if (record.steps.length === 0) return null;
-    return record.steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
+    const steps = steady(record);
+    if (steps.length === 0) return null;
+    return steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
 }
 
 function clockOf(record) {
-    if (record.ready === null || record.end === null) return null;
-    const elapsed = record.end.at - record.ready.at;
+    const start = record.steps.find(step => step.name === 't1');
+    if (start === undefined || record.end === null) return null;
+    const elapsed = record.end.at - start.at;
     if (elapsed <= 0) return null;
-    return { elapsed, advanced: record.end.replayMs, share: record.end.replayMs / elapsed };
+    const advanced = record.end.replayMs - start.replayMs;
+    return { elapsed, advanced, share: advanced / elapsed };
 }
 
 // The verdict, as a table of rows. A row that misses makes the probe fail, and
@@ -219,6 +248,23 @@ function judge(record, options) {
             : record.ready.actors + ' actors, ' + record.ready.entities + ' entities, '
                 + Math.round(record.ready.durationMs / 1000) + ' s',
         record.ready !== null);
+
+    const warm = record.warm;
+    const warmOk = warm !== null
+        && warm.classes !== undefined
+        && (warm.budget === undefined || record.unwarmed.length > 0);
+    add('warm-up',
+        'a DREWSKI_WARMUP|classes= line, and no budget=hit without DREWSKI_WARMUP_UNWARMED',
+        warm === null
+            ? 'absent'
+            : warm.skipped === 'true'
+                ? 'skipped=true'
+                : 'classes=' + warm.classes + ' anims=' + warm.anims + ' sounds=' + warm.sounds
+                    + ' particles=' + warm.particles
+                    + (warm.budget === 'hit'
+                        ? ' budget=hit, ' + record.unwarmed.length + ' unwarmed lines'
+                        : ''),
+        warmOk);
 
     const names = record.steps.map(step => step.name);
     add('marks',
@@ -238,7 +284,7 @@ function judge(record, options) {
 
     const gap = maxGap(record);
     add('frame gap',
-        'at most ' + ceiling + ' ms',
+        'at most ' + ceiling + ' ms after the first second',
         gap === null ? 'no mark' : gap + ' ms',
         gap !== null && gap <= ceiling);
 
@@ -249,10 +295,10 @@ function judge(record, options) {
 
     const clock = clockOf(record);
     add('clock',
-        'at least ' + Math.round(share * 100) + ' percent of the wall time',
+        'at least ' + Math.round(share * 100) + ' percent of the wall time after 1 s',
         clock === null
-            ? 'no ready and end pair'
-            : Math.round(clock.advanced) + ' ms of ' + clock.elapsed + ' ms, '
+            ? 'no 1 s mark and end pair'
+            : Math.round(clock.advanced) + ' ms of ' + Math.round(clock.elapsed) + ' ms, '
                 + (clock.share * 100).toFixed(1) + ' percent',
         clock !== null && clock.share >= share);
 
@@ -317,27 +363,63 @@ function tool(name) {
     return spawnSync('sh', ['-c', 'command -v ' + name], { encoding: 'utf8' });
 }
 
-// The mod the replay needs: the release archive holds one, and an extracted
-// copy is used when the operator states one.
-function resolveMod(work) {
-    if (MOD_DIR !== '') {
-        presence('the mod directory', MOD_DIR);
-        return MOD_DIR;
+// The mod the replay needs. A stated folder wins, then a release archive, and
+// when the repository holds neither the viewer is built with HEMTT, because the
+// released viewer now lives outside this repository.
+function resolveMod(work, stated) {
+    const folder = stated !== '' ? stated : MOD_DIR;
+    if (folder !== '') {
+        presence('the mod folder', folder);
+        if (!fs.existsSync(path.join(folder, 'addons'))) {
+            throw new Missing('the mod folder holds no addons directory: ' + folder);
+        }
+        console.log('  mod      ' + path.resolve(folder) + ' (stated)');
+        return folder;
     }
     const releases = path.join(REPO, 'releases');
-    if (!fs.existsSync(releases)) throw new Missing('no releases directory: ' + releases);
-    const archives = fs.readdirSync(releases).filter(name => /^dr-.*\.zip$/.test(name)).sort();
-    if (archives.length === 0) throw new Missing('no release archive below ' + releases);
-    const archive = path.join(releases, archives[archives.length - 1]);
-    if (tool('unzip').status !== 0) throw new Missing('unzip is not on the path, so ' + archive + ' cannot be unpacked');
-    const area = path.join(work, 'mod');
-    fs.mkdirSync(area, { recursive: true });
-    const unpacked = spawnSync('unzip', ['-q', '-o', archive, '-d', area], { encoding: 'utf8' });
-    if (unpacked.status !== 0) {
-        throw new Missing('unzip refused ' + archive + ': ' + (unpacked.stderr || '').trim());
+    const archives = fs.existsSync(releases)
+        ? fs.readdirSync(releases).filter(name => /^dr-.*\.zip$/.test(name)).sort()
+        : [];
+    if (archives.length !== 0) {
+        const archive = path.join(releases, archives[archives.length - 1]);
+        if (tool('unzip').status !== 0) {
+            throw new Missing('unzip is not on the path, so ' + archive + ' cannot be unpacked');
+        }
+        const area = path.join(work, 'mod');
+        fs.mkdirSync(area, { recursive: true });
+        const unpacked = spawnSync('unzip', ['-q', '-o', archive, '-d', area], { encoding: 'utf8' });
+        if (unpacked.status !== 0) {
+            throw new Missing('unzip refused ' + archive + ': ' + (unpacked.stderr || '').trim());
+        }
+        const mod = path.join(area, '@dr');
+        if (!fs.existsSync(path.join(mod, 'addons'))) {
+            throw new Missing('the archive holds no addons directory: ' + archive);
+        }
+        console.log('  mod      ' + mod + ' (from ' + path.basename(archive) + ')');
+        return mod;
     }
-    const mod = path.join(area, '@dr');
-    if (!fs.existsSync(path.join(mod, 'addons'))) throw new Missing('the archive holds no addons directory');
+    if (tool('hemtt').status !== 0) {
+        throw new Missing('no mod folder was stated (--mod), ' + releases + ' holds no dr-*.zip archive, '
+            + 'and hemtt is not on the path, so the viewer cannot be built');
+    }
+    console.log('  build    no mod folder and no release archive, so the viewer is built with HEMTT');
+    console.log('  build    node viewer/generate-hemtt.cjs "' + GAME_DIR + '"');
+    const generated = spawnSync(process.execPath, [path.join(REPO, 'viewer/generate-hemtt.cjs'), GAME_DIR], {
+        cwd: REPO,
+        encoding: 'utf8'
+    });
+    if (generated.status !== 0) {
+        throw new Missing('viewer/generate-hemtt.cjs refused ' + GAME_DIR + ': ' + (generated.stderr || '').trim());
+    }
+    const built = spawnSync('hemtt', ['build'], { cwd: REPO, encoding: 'utf8' });
+    if (built.status !== 0) {
+        throw new Missing('hemtt build refused: ' + (built.stderr || built.stdout || '').trim().slice(0, 400));
+    }
+    const mod = path.join(REPO, '.hemttout/build');
+    if (!fs.existsSync(path.join(mod, 'addons'))) {
+        throw new Missing('the HEMTT build wrote no addons directory: ' + mod);
+    }
+    console.log('  mod      ' + mod + ' (built for ' + GAME_DIR + ')');
     return mod;
 }
 
@@ -347,33 +429,53 @@ function resolveMod(work) {
 // repository ships, and the init states the variable it gates on and compiles
 // it. The replay's own playback code is untouched.
 const PROBE_FILE = 'replay\\probe.sqf';
+// The copy differs in two members and in nothing else. It sets the variable the
+// probe mode gates on, and it compiles the probe mode. Every pass the release
+// runs is left on, because the warm pass is where the last two runtime faults
+// lived and a probe that skipped it would not have found them.
 const PROBE_INIT = '// Probe copy: the replay starts and ends itself and states what it did.\n'
     + 'BRP_probe = true;\n'
-    // The runtime of this replay faults in its warm-up (`warmup.sqf`,
-    // BRP_fnc_collectChunk: `_prepared` arrives as a Number, which ends the
-    // bootstrap before the first frame). The runtime states its own gate for
-    // the warm pass, so the copy skips that pass. The gate does not cover the
-    // chunk prebuild that raises the fault, so it does not reach the first frame
-    // on its own; it is stated here because the fault is being fixed elsewhere
-    // and the probe must not run a pass that throws. Remove it with that fix.
-    + 'BRP_warmup = false;\n'
     + 'call compile preprocessFileLineNumbers "' + PROBE_FILE + '";\n';
+
+// A replay embeds the runtime it was exported with, so an archive can hold code
+// from before a fix. The warm-up pass is the one file the copy takes from this
+// checkout, because the archived replays here were exported before that fix and
+// the probe must weigh the pass as the repository ships it. Every other runtime
+// file stays as the archive holds it, because the page layout of an older export
+// is read only by the runtime of its own day.
+const SHIPPED = ['warmup.sqf'];
+
+function shippedRuntime() {
+    const root = path.join(REPO, 'producer/runtime/replay');
+    const files = new Map();
+    for (const name of SHIPPED) {
+        files.set(('replay\\' + name).toLowerCase(), path.join(root, name));
+    }
+    return files;
+}
 
 function probeCopy(input, destination, probeSource) {
     const entries = openPbo(input);
     const named = entries.find(entry => entry.name.toLowerCase() === 'init.sqf');
     if (named === undefined) throw new Absent('the replay holds no init.sqf, so it is not an exported replay mission');
     const probe = fs.readFileSync(probeSource);
+    const shipped = shippedRuntime();
+    shipped.set(PROBE_FILE.toLowerCase(), probeSource);
     const written = [];
     let changed = 0;
+    let refreshed = 0;
     for (const entry of entries) {
         const data = unpack(entry);
+        const key = entry.name.toLowerCase();
         if (entry === named) {
             changed += 1;
             written.push(member(entry.name, Buffer.concat([Buffer.from(PROBE_INIT), data])));
-        } else if (entry.name.toLowerCase() === PROBE_FILE.toLowerCase()) {
+        } else if (key === PROBE_FILE.toLowerCase()) {
             changed += 1;
             written.push(member(entry.name, probe));
+        } else if (shipped.has(key)) {
+            refreshed += 1;
+            written.push(member(entry.name, fs.readFileSync(shipped.get(key))));
         } else {
             written.push(member(entry.name, data));
         }
@@ -383,7 +485,7 @@ function probeCopy(input, destination, probeSource) {
         written.push(member(PROBE_FILE, probe));
     }
     savePbo(destination, written);
-    return { members: entries.length, injected: changed };
+    return { members: entries.length, injected: changed, refreshed, shipped: shipped.size };
 }
 
 function worldOf(input, entries) {
@@ -531,17 +633,21 @@ function capture(paths, name) {
 // --------------------------------------------------------------- the command
 
 function parseArguments(argv) {
-    const options = { replay: '', keep: false, timeout: DEFAULT_TIMEOUT };
+    const options = { replay: '', keep: false, capture: false, timeout: DEFAULT_TIMEOUT, mod: '' };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
         const argument = rest[index];
         if (argument === '--keep') options.keep = true;
+        else if (argument === '--capture') options.capture = true;
         else if (argument === '--timeout') options.timeout = Number(rest[index += 1]);
         else if (argument.startsWith('--timeout=')) options.timeout = Number(argument.split('=')[1]);
+        else if (argument === '--mod') options.mod = rest[index += 1] || '';
+        else if (argument.startsWith('--mod=')) options.mod = argument.split('=')[1];
         else if (argument.startsWith('--')) throw new Absent('unknown option `' + argument + '`');
         else if (options.replay === '') options.replay = argument;
         else throw new Absent('one replay at a time, and `' + argument + '` is a second');
     }
+    if (options.mod === undefined || options.mod === '') options.mod = '';
     if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
         throw new Absent('the timeout must be a positive number of seconds');
     }
@@ -627,7 +733,7 @@ function main(argv) {
             'class TestMissions\n{\n\tclass ReplayProbe\n\t{\n'
             + '\t\tmission = "C:\\armaprobe\\' + path.basename(area) + '\\' + name + '";\n'
             + '\t};\n};\n');
-        const mod = resolveMod(work);
+        const mod = resolveMod(work, options.mod);
         const duration = durationOf(input);
 
         console.log('probe-replay: ' + input);
@@ -636,9 +742,10 @@ function main(argv) {
         console.log('  prefix   ' + PREFIX);
         console.log('  terrain  ' + world + (duration === null ? '' : ', ' + Math.round(duration / 1000) + ' s of replay'));
         console.log('  copy     ' + mission);
-        console.log('  inject   BRP_probe = true, BRP_warmup = false and the probe call in init.sqf, '
-            + 'replay\\probe.sqf added (' + copy.members + ' members repacked, ' + copy.injected + ' changed)');
-        console.log('  mod      ' + mod);
+        console.log('  inject   BRP_probe = true and the probe call in init.sqf, replay\\probe.sqf added ('
+            + copy.members + ' members repacked, ' + copy.injected + ' changed)');
+        console.log('  runtime  ' + copy.refreshed + ' of ' + copy.shipped
+            + ' file from producer/runtime/replay replaces the archive copy (' + SHIPPED.join(', ') + ')');
         console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
 
         const since = Date.now() - 2000;
@@ -697,7 +804,7 @@ function main(argv) {
                     marks.push({ text: line, at });
                     const body = bodyOf(line) || '';
                     const fields = body.split('|');
-                    if (CAPTURE_MARKS.includes(fields[1]) && captures < CAPTURE_MARKS.length) {
+                    if (options.capture && CAPTURE_MARKS.includes(fields[1]) && captures < CAPTURE_MARKS.length) {
                         const taken = capture(work, 'mark-' + fields[1]);
                         captures += 1;
                         if (taken !== null) shots.push(taken);

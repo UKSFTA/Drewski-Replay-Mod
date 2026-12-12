@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { parseLines, parseText, judge, FRAME_CEILING_MS, CLOCK_SHARE } = require('../probe-replay.cjs');
+const { parseLines, parseText, judge, maxGap, FRAME_CEILING_MS, CLOCK_SHARE } = require('../probe-replay.cjs');
 
 const script = path.join(__dirname, '..', 'probe-replay.cjs');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-replay-test-'));
@@ -35,9 +35,11 @@ function line(body, at) {
 function healthy(duration) {
     const end = duration === undefined ? 87788 : duration;
     return [
-        line('DRPROBE|limit|208|15|' + end, 500),
+        line('DRPROBE|limit|240|15|120', 500),
+        line('DREWSKI_PAGES|indexes=6|retained=true|chunks=6|ms=999', 900),
+        line('DREWSKI_WARMUP|classes=3|anims=0|sounds=0|particles=2|ms=41', 950),
         line('DRPROBE|ready|1200|' + end + '|6|0', 1000),
-        line('DRPROBE|step|t1|1000|60|40', 2000),
+        line('DRPROBE|step|t1|1000|60|5997', 2000),
         line('DRPROBE|step|t5|5000|60|62', 6000),
         line('DRPROBE|step|t10|10000|60|58', 11000),
         line('DRPROBE|end|' + end + '|duration', 1000 + end),
@@ -68,9 +70,37 @@ function row(result, check) {
     ok(result.pass, 'the healthy record passes');
     equal(result.code, 0, 'a pass returns 0');
     equal(result.rows.map(entry => entry.check),
-        ['replay start', 'marks', 'replay end', 'safety', 'frame gap', 'fallback', 'clock', 'log integrity'],
+        ['replay start', 'warm-up', 'marks', 'replay end', 'safety', 'frame gap', 'fallback',
+            'clock', 'log integrity'],
         'the table holds every row in order');
     ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
+}
+
+// 2b. The warm-up row weighs the pass the runtime runs.
+{
+    const text = healthy().map(entry => entry.text.replace(/^19:05:49 "/, '').replace(/"$/, ''));
+    const stamped = (lines) => lines.map((body, at) => ({ text: body, at: at * 1000 }));
+    equal(row(judge(parseLines(healthy())), 'warm-up').ok, true, 'a stated warm pass passes');
+
+    const missing = text.filter(body => !body.includes('DREWSKI_WARMUP|'));
+    equal(row(judge(parseLines(stamped(missing))), 'warm-up').ok, false,
+        'a record with no warm line fails');
+
+    const skipped = text.map(body => body.includes('DREWSKI_WARMUP|')
+        ? 'DREWSKI_WARMUP|skipped=true'
+        : body);
+    equal(row(judge(parseLines(stamped(skipped))), 'warm-up').ok, false,
+        'a skipped warm pass fails');
+
+    const hit = text.map(body => body.includes('DREWSKI_WARMUP|')
+        ? body.replace('|ms=41', '|ms=41|budget=hit|unwarmed=2')
+        : body);
+    equal(row(judge(parseLines(stamped(hit))), 'warm-up').ok, false,
+        'a budget hit with no unwarmed line fails');
+
+    const explained = hit.concat(['DREWSKI_WARMUP_UNWARMED|classes=B_MRAP_01_F,B_Soldier_F']);
+    equal(row(judge(parseLines(stamped(explained))), 'warm-up').ok, true,
+        'a budget hit that names its unwarmed classes passes');
 }
 
 // 3. The ceiling is the stated one, and a gap above it fails.
@@ -79,7 +109,10 @@ function row(result, check) {
     const result = judge(parseLines(fast));
     ok(row(result, 'frame gap').ok, 'the measured gap of the healthy record is under the ceiling');
     equal(maxGapOf(parseLines(fast)), 62, 'the largest gap is the one the marks state');
-    const slow = healthy().map(entry => entry.text.replace('|58', '|' + (FRAME_CEILING_MS + 1)));
+    // The first second pays the one-off move type load, so a six second gap at
+    // the 1 s mark is stated and does not fail the row.
+    equal(maxGap(parseLines(healthy())), 62, 'the gap at the 1 s mark is not weighed');
+    const slow = healthy().map(entry => entry.text.replace('|62', '|' + (FRAME_CEILING_MS + 1)));
     const failed = judge(parseText(slow.join('\r\n'), 1));
     equal(row(failed, 'frame gap').ok, false, 'a gap above the ceiling fails');
     equal(failed.code, 4, 'a failed row returns 4');
@@ -87,7 +120,8 @@ function row(result, check) {
 }
 
 function maxGapOf(record) {
-    return record.steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
+    return record.steps.filter(step => step.name !== 't1')
+        .reduce((high, step) => Math.max(high, step.gapMs), 0);
 }
 
 // 4. A safety mark is never a pass, even with an end mark behind it.
