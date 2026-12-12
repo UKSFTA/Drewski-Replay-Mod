@@ -47,6 +47,16 @@ BRP_probeLoadLimit=240;
 BRP_probeStall=15;
 BRP_probeSlack=120;
 BRP_probeSeekLimit=45;
+// A forced display. The harness states a replay time and how long the display
+// stays open; the probe opens the interrupt display there and closes it itself.
+// This is the only route that compiles: a statement smuggled through `--set`
+// carries `NAME = VALUE;` and the engine rejects it at init.sqf.
+BRP_probeOpenAt=missionNamespace getVariable ["BRP_probeOpenAt",-1];
+BRP_probeOpenFor=missionNamespace getVariable ["BRP_probeOpenFor",10000];
+BRP_probeOpened=false;
+BRP_probeReleased=false;
+BRP_probeOpenedAt=0;
+BRP_probeHeld=0;
 // A client that stays without focus ends the run as a control failure: the
 // runtime holds its clock while the client has no focus, so the harness must
 // not read that as a replay that cannot move.
@@ -175,6 +185,22 @@ BRP_fnc_probeFrame={
         };
         // The window is weighed from the timecode it started at. Its first
         // frame is still the seek's frame, so that one is not weighed either.
+        // A forced display, so a run can meet the hold by design instead of by
+        // accident. It is off unless the harness states a replay time. The
+        // release mark is written before the display closes, so the clock it
+        // states shows whether playback resumed while the display was still up.
+        if (BRP_probeOpenAt>=0 && {!BRP_probeOpened} && {BRP_time>=BRP_probeOpenAt}) then {
+            BRP_probeOpened=true;
+            BRP_probeOpenedAt=BRP_time;
+            BRP_probeHeld=diag_tickTime;
+            findDisplay 46 createDisplay "RscDisplayInterrupt";
+            diag_log format ["DRPROBE|forced|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
+        };
+        if (BRP_probeOpened && {!BRP_probeReleased} && {(diag_tickTime-BRP_probeHeld)*1000>=BRP_probeOpenFor}) then {
+            BRP_probeReleased=true;
+            diag_log format ["DRPROBE|released|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
+            if (!isNull findDisplay 49) then {(findDisplay 49) closeDisplay 1;};
+        };
         if (BRP_probeSeekLanded && {!_fresh}) then {
             if (_now-BRP_probeReadyAt>BRP_probeSlack+((BRP_duration-BRP_probeOffset)/1000)) exitWith {["run"] call BRP_fnc_probeSafety;};
             if (_focused != BRP_probeFocused) then {

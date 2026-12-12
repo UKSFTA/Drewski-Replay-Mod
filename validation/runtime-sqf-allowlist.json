@@ -7,6 +7,13 @@
             "line": 5,
             "reason": "HEMTT 1.24.0 cannot parse ctrlWebBrowserAction, an Arma 3 2.20 command. The failure is reported at the opening brace of the enclosing block, not at the command, so it looks like a structural fault. The command is required: it is the Inflate primitive that decompresses a replay page.",
             "note": "Measured in an addon holding one file, HEMTT 1.24.0. 0 errors: [\"x\"] apply {_x}; 0 errors: [\"x\"] apply {throw \"boom\"}; 0 errors: [\"x\"] apply {controlNull ctrlSetText _x}; 1 error (SPE2): private _a=controlNull ctrlWebBrowserAction [\"Inflate\",\"x\"];"
+        },
+        {
+            "code": "SPE2",
+            "file": "producer/runtime/replay/probe.sqf",
+            "line": 108,
+            "reason": "HEMTT 1.24.0 cannot parse createDisplay or closeDisplay, the two Arma 3 commands the probe uses to open the interrupt display on demand and close it after a stated duration. The failure is reported at the opening brace of the enclosing EachFrame literal, not at either command. The commands are required: the engine rejects a statement smuggled through --set at init.sqf, so a first-class probe option is the only route, and a replay that meets the playback hold by design is the only way to weigh it.",
+            "note": "Measured in this tree, HEMTT 1.24.0: with both calls removed the gate passes (0 unlisted); with only createDisplay removed one error remains; with only closeDisplay removed one error remains. Each command alone is unparseable."
         }
     ]
 }

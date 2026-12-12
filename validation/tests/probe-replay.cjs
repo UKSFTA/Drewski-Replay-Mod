@@ -556,5 +556,75 @@ function maxGapOf(record) {
         [{ name: 'BRP_pool', value: 'false' }], 'a sound run takes a setting beside it');
 }
 
+// 14. A forced display is stated as two variables, and the run judges the hold.
+{
+    const stated = parseArguments(['node', 's', 'r.pbo', '--open-display', '60000']);
+    equal(stated.openDisplay, 60000, '--open-display states the replay time');
+    equal(stated.openFor, 10000, 'the display stays open for ten seconds unless stated');
+    equal(parseArguments(['node', 's', 'r.pbo', '--open-display=60000', '--open-for=20000']).openFor, 20000,
+        '--open-for states its own duration');
+
+    let refused = '';
+    try {
+        parseArguments(['node', 's', 'r.pbo', '--open-for', '10000']);
+    } catch (error) {
+        refused = error.message;
+    }
+    ok(/needs --open-display/.test(refused), '--open-for without --open-display is refused');
+
+    let zero = '';
+    try {
+        parseArguments(['node', 's', 'r.pbo', '--open-display', '0']);
+    } catch (error) {
+        zero = error.message;
+    }
+    ok(/above 0/.test(zero), 'a display opened for no time is refused');
+
+    const forcedRecord = parseLines(healthy().concat([
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|70012|73000', 73000)
+    ]));
+    ok(forcedRecord.forced !== null && forcedRecord.forced.replayMs === 60000, 'the forced mark parses');
+    ok(forcedRecord.released !== null && forcedRecord.released.replayMs === 70012, 'the release mark parses');
+
+    const good = judge(forcedRecord, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [55000, 75000] }
+    });
+    equal(row(good, 'wedge').ok, true, 'a hold that released and logged passes the row');
+    equal(good.code, 0, 'a passing forced run exits 0');
+
+    const stuck = judge(parseLines(healthy().concat([
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|60000|73000', 73000)
+    ])), {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(stuck, 'wedge').ok, false, 'a clock that never moved fails the row');
+    equal(stuck.code, 6, 'a hold that never released exits 6');
+
+    const silent = judge(forcedRecord, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [], timing: [75000] }
+    });
+    equal(row(silent, 'wedge').ok, false, 'a hold with no line fails the row');
+    equal(silent.code, 7, 'a hold that wrote no line exits 7');
+
+    const noTiming = judge(forcedRecord, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [55000] }
+    });
+    equal(row(noTiming, 'wedge').ok, false, 'a profile that never resumed fails the row');
+    equal(noTiming.code, 8, 'a hold the profile did not survive exits 8');
+
+    const absent = judge(parseLines(healthy()), {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [], timing: [] }
+    });
+    equal(row(absent, 'wedge').ok, false, 'a run with no forced mark fails the row');
+    equal(absent.code, 5, 'a forced display that never opened exits 5');
+}
+
 fs.rmSync(folder, { recursive: true, force: true });
 console.log('probe-replay test: ' + checks + ' checks passed');
