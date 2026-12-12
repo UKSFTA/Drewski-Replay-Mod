@@ -3,6 +3,9 @@ const {createHash}=require('node:crypto'),{deflateSync}=require('node:zlib');
 const {unpack,member,sha}=require('./pbo-runtime.cjs'),{read}=require('./bank-reader.cjs');
 const bankList = /"BR117Core"\s*,\s*"BR116Layer"\s*,\s*"(dr365b\d+)"/i;
 const classicBanks = /"BR117Core"\s*,\s*"BR116Layer"/i;
+// The shipped template already names the portable addon and no third-party bank.
+const directAddon = /"DRPortableDirect"/i;
+const legacyAddons = /"(?:BR117Core|BR116Layer|BR103_Goggles|dr365b\d+)"/i;
 
 const text = e => unpack(e).toString('utf8');
 
@@ -18,16 +21,32 @@ function page(name, data) {
     blocks.push(deflateSync(raw.subarray(j,j+524288), {level:9}).toString('base64'));
   return member(name, '~Z362~'+blocks.join('\n'), false);
 }
+// Two mission shapes reach this rewrite. A recorded archive still names the
+// third-party banks, and the shipped template already names the portable
+// addon. The archive branch changes only the bank list and the optional
+// goggles entry, so an earlier replay exports the same bytes as before.
+function rewriteAddons(source, legacy) {
+  const banks = legacy ? classicBanks : bankList;
+  if (banks.test(source)) {
+    const rewritten = replaceOnce(source, banks, '"DRPortableDirect"');
+    return rewritten.replace(/"BR103_Goggles"\s*,\s*/ig,'').replace(/,\s*"BR103_Goggles"/ig,'');
+  }
+  assert(directAddon.test(source) && !legacyAddons.test(source), 'Unrecognized mission addon list');
+  return source;
+}
 function discover(input, bankDir, entries) {
   const sqm = entries.find(e=>e.name.toLowerCase()==='mission.sqm');
   assert(sqm, 'Input has no mission.sqm');
-  const match = text(sqm).match(bankList);
-  const legacy = !match && classicBanks.test(text(sqm));
+  const body = text(sqm), match = body.match(bankList);
+  const legacy = !match && classicBanks.test(body);
   if (!match && !legacy) {
-    const error = new Error('Input has no recognized 3.6.5 animation-bank dependency');
+    const error = new Error(directAddon.test(body) && !legacyAddons.test(body)
+      ? 'Input already names DRPortableDirect, so it needs no animation-bank conversion'
+      : 'Input has no recognized 3.6.5 animation-bank dependency');
     error.code='OTHER_LAYOUT';
     throw error;
   }
+
   const id = legacy?'br117core':match[1].toLowerCase();
   const parent = path.dirname(input);
   const dirs = [bankDir, parent, path.join(parent,'addons'),
@@ -84,4 +103,4 @@ function digest(file) {
   return hash.digest('hex');
 }
 
-module.exports={loadBanks,bankList,classicBanks,discover,replaceOnce,page,text,digest};
+module.exports={loadBanks,bankList,classicBanks,directAddon,legacyAddons,discover,replaceOnce,rewriteAddons,page,text,digest};

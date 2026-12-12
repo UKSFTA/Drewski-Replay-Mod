@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {openPbo,unpack,member,savePbo,sha,leaseInit,names,expandPage}=require('./pbo-runtime.cjs');
-const {loadBanks,bankList,classicBanks,discover,replaceOnce,page,text,digest}=require('./sources.cjs');
+const {loadBanks,discover,replaceOnce,rewriteAddons,page,text,digest,legacyAddons}=require('./sources.cjs');
 const {limits,mounts,xml,key,storage,className,keyName,fileName}=require('./registry.cjs');
 const {compactEntries}=require('./compact-entries.cjs');
 const {verify}=require('./verify-output.cjs');
@@ -33,11 +33,7 @@ function bindAssets(sources) {
 }
 
 function runtime(name,source,id,legacy) {
-  if(name==='mission.sqm'){
-    const rewritten=replaceOnce(source,legacy?classicBanks:bankList,'"DRPortableDirect"');
-    // This patch improves one optional NVG asset when its original addon is loaded.
-    return rewritten.replace(/"BR103_Goggles"\s*,\s*/ig,'').replace(/,\s*"BR103_Goggles"/ig,'');
-  }
+  if(name==='mission.sqm')return rewriteAddons(source,legacy);
   if(name==='init.sqf')return leaseInit(id)+source;
   if(name==='replay\\pitch.sqf'){
     return replaceOnce(source,legacy?/private _required = \["BR116Layer","BR117Core"\];\s*for "_bank".*?; \};/:/private _required = \["BR116Layer","BR117Core"\];\s*_required pushBack "dr365b\d+";/i,'private _required=["DRPortableDirect"];');
@@ -119,7 +115,7 @@ function verifyNative(file,world,model){
     assert.equal(sha(JSON.stringify(rows)),hash,'Changed timing or schedule '+name);
   }
   const sqm=text(entries.get('mission.sqm'));
-  assert(sqm.includes('"DRPortableDirect"')&&!sqm.includes('"BR117Core"')&&!/"BR103_Goggles"/i.test(sqm));
+  assert(sqm.includes('"DRPortableDirect"')&&!legacyAddons.test(sqm),'Exported mission names an addon that does not exist');
 }
 
 async function pack(input,options={}) {

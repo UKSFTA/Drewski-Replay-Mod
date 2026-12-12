@@ -1,6 +1,6 @@
 version=12;
 class Mission {
- addOns[]={"A3_Characters_F_BLUFOR","BR103_Goggles","BR117Core","BR116Layer","dr365b0"}; addOnsAuto[]={"A3_Characters_F_BLUFOR"}; randomSeed=123456;
+ addOns[]={"A3_Characters_F_BLUFOR","DRPortableDirect"}; addOnsAuto[]={"A3_Characters_F_BLUFOR"}; randomSeed=123456;
  class Intel { briefingName="REPLAY_TITLE"; overviewText="Local recorded actor playback"; year=2035; month=6; day=15; hour=12; minute=0; };
  class Groups { items=1; class Item0 { side="WEST"; class Vehicles { items=1; class Item0 {
   position[]={100,0,100}; azimut=0; id=0; side="WEST"; vehicle="B_Soldier_F";
