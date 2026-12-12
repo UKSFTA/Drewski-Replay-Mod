@@ -80,6 +80,8 @@ BRP_fnc_prebuildPages={
 // cache is enabled, so a large replay does not hold two copies of the data.
 BRP_fnc_collectChunk={
     params ["_prepared"];
+    // The prepared context is a HashMap of actor records keyed by actor ID, and
+    // forEach over a HashMap yields the keys. Read the records through values.
     {
         private _def=_x select 1;
         if (count _def>3) then {
@@ -88,7 +90,7 @@ BRP_fnc_collectChunk={
                 BRP_warmClasses set [_class,(_def select 5)==0];
             };
         };
-    } forEach (_prepared select 0);
+    } forEach (values (_prepared select 0));
     {
         private _track=_y;
         {
