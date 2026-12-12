@@ -240,6 +240,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             BRP_profileEvent=(diag_tickTime-_eventStart)*1000;
             private _renderStart=diag_tickTime;
             call BRP_fnc_renderActors;
+            call BRP_fnc_holdPaused;
             if (diag_tickTime >= (missionNamespace getVariable ["BRP_nvgCheck",0])) then {
                 BRP_nvgCheck=diag_tickTime+1;
                 {private _o=_x select 2; if ((_o getVariable ["BRP_nvgPosition",-1])>=0) then {[_o] call BRP_fnc_syncNVG;};} forEach BR102_near;
