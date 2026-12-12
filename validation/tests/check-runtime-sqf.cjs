@@ -25,7 +25,7 @@ function block(severity, code, message, file, line) {
 
 const SOURCES = new Map([
     ['read117.sqf', 'producer/runtime/replay/read117.sqf'],
-    ['warmup.sqf', 'producer/runtime/replay/warmup.sqf'],
+    ['aim.sqf', 'producer/runtime/replay/aim.sqf'],
     ['bootstrap.sqf', 'producer/runtime/replay/bootstrap.sqf'],
     ['init.sqf', 'producer/runtime/init.sqf'],
 ]);
@@ -80,10 +80,10 @@ function cases() {
     const pass = gate.summarise({ fileCount: 53, version: 'hemtt 1.24.0', findings: accepted.findings, result: accepted.result });
     assert.match(pass, /^Result: PASS/m);
 
-    const newError = RECORDED + '\n' + block('error', 'SPE2', 'SQF Syntax could not be parsed', 'warmup.sqf', 119);
+    const newError = RECORDED + '\n' + block('error', 'SPE2', 'SQF Syntax could not be parsed', 'aim.sqf', 64);
     const failed = evaluate(newError, allowlistFile);
     assert.equal(failed.result.unlisted.length, 1, 'an error that is not allowlisted fails');
-    assert.equal(failed.result.unlisted[0].file, 'producer/runtime/replay/warmup.sqf');
+    assert.equal(failed.result.unlisted[0].file, 'producer/runtime/replay/aim.sqf');
     const fail = gate.summarise({ fileCount: 53, version: 'hemtt 1.24.0', findings: failed.findings, result: failed.result });
     assert.match(fail, /^Result: FAIL/m);
 
