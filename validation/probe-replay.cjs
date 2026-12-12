@@ -2,8 +2,8 @@
 // Unattended replay probe: one client launch, one replay played to its own
 // end, one verdict read from the report the replay wrote.
 //
-// Usage: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>]
-//        [--set NAME=VALUE]...
+// Usage: node validation/probe-replay.cjs <replay.pbo> [--keep] [--sound]
+//        [--timeout <s>] [--set NAME=VALUE]...
 //
 // Exit 0 pass, 2 an input the run cannot read, 3 a prerequisite the run names,
 // 4 a probe that failed.
@@ -504,12 +504,23 @@ const PROBE_FILE = 'replay\\probe.sqf';
 // probe mode. Every pass the release runs is left on, because the warm pass is
 // where the last two runtime faults lived and a probe that skipped it would not
 // have found them.
+//
+// The pairs are stated twice on purpose: `replay\bootstrap.sqf` is spawned and
+// resets its own defaults after init.sqf ends (it sets BRP_hud to true), so a
+// gate read during the warm pass needs the assignment, and a gate the bootstrap
+// resets needs `BRP_probeSettings`, which the probe applies once the replay is
+// loaded. Without the second write a run that stated BRP_hud=false would weigh a
+// HUD that was still on.
 function probeInit(settings) {
     const stated = (settings || [])
         .map(setting => setting.name + ' = ' + setting.value + ';\n')
         .join('');
+    const pairs = '[' + (settings || [])
+        .map(setting => '["' + setting.name + '","' + setting.value.split('"').join('""') + '"]')
+        .join(',') + ']';
     return '// Probe copy: the replay starts and ends itself and states what it did.\n'
         + 'BRP_probe = true;\n'
+        + ((settings || []).length === 0 ? '' : 'BRP_probeSettings = ' + pairs + ';\n')
         + stated
         + 'call compile preprocessFileLineNumbers "' + PROBE_FILE + '";\n';
 }
@@ -697,13 +708,13 @@ function launch(options) {
         '-posY=' + WINDOW.y,
         '-noSplash',
         '-skipIntro',
-        '-nosound',
         '-noPause',
         '-world=' + options.world,
         '-mod=' + windows(options.mod),
         '-profiles=' + windows(options.profiles),
         '-autotest=' + windows(options.cfg)
     ];
+    if (!options.sound) command.push('-nosound');
     return spawn(command[0], command.slice(1), {
         cwd: GAME_DIR,
         env: environment,
@@ -791,7 +802,7 @@ function capture(paths, name) {
 
 function parseArguments(argv) {
     const options = {
-        replay: '', keep: false, capture: false, fallback: 'strict',
+        replay: '', keep: false, capture: false, fallback: 'strict', sound: false,
         timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto'
     };
     const rest = argv.slice(2);
@@ -799,6 +810,11 @@ function parseArguments(argv) {
         const argument = rest[index];
         if (argument === '--keep') options.keep = true;
         else if (argument === '--capture') options.capture = true;
+        // Playback in a room has sound, and a sound device costs frames that a
+        // silent run never pays. `--sound` launches without `-nosound`, so a run
+        // can weigh playback as the unit hears it. The default stays silent, so
+        // a run's numbers compare with the ones already recorded.
+        else if (argument === '--sound') options.sound = true;
         else if (argument === '--allow-fallback') options.fallback = 'allow';
         else if (argument === '--timeout') {
             options.timeout = Number(rest[index += 1]);
@@ -942,6 +958,7 @@ function main(argv) {
         }
         console.log('  runtime  ' + plan.text);
         console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
+        console.log('  sound    ' + (options.sound ? 'on' : 'off (-nosound)'));
 
         const since = Date.now() - 2000;
         child = launch({ world, mod, profiles, cfg });

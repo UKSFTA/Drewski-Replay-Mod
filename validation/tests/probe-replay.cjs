@@ -12,7 +12,7 @@ const { spawnSync } = require('node:child_process');
 const { member, savePbo, openPbo, unpack } = require('../../producer/portable/lib/pbo-runtime.cjs');
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
-    boundFor, probeCopy, parseArguments, settingOf, runtimePlan, checkoutRevision,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, runtimePlan, checkoutRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
 
@@ -379,10 +379,12 @@ function maxGapOf(record) {
     const init = unpack(members.find(entry => entry.name.toLowerCase() === 'init.sqf')).toString('utf8');
     equal(init,
         '// Probe copy: the replay starts and ends itself and states what it did.\n'
-        + 'BRP_probe = true;\nBRP_pool = false;\nBRP_warmup = false;\n'
+        + 'BRP_probe = true;\n'
+        + 'BRP_probeSettings = [["BRP_pool","false"],["BRP_warmup","false"]];\n'
+        + 'BRP_pool = false;\nBRP_warmup = false;\n'
         + 'call compile preprocessFileLineNumbers "replay\\probe.sqf";\n'
         + body,
-        'the settings follow BRP_probe and the archived init follows them');
+        'the settings follow BRP_probe in both forms and the archived init follows them');
     ok(members.some(entry => entry.name.toLowerCase() === 'replay\\probe.sqf'), 'the probe mode is added');
     equal(unpack(members.find(entry => entry.name.toLowerCase() === 'replay\\manifest.sqf')).toString('utf8'),
         '[1,"Farabad","Probe",1000,15000,42,[],[0,0,0],[]]', 'another member is unchanged');
@@ -392,6 +394,23 @@ function maxGapOf(record) {
     const bareInit = unpack(openPbo(bare).find(entry => entry.name.toLowerCase() === 'init.sqf')).toString('utf8');
     ok(!/BRP_pool/.test(bareInit) && /BRP_probe = true;/.test(bareInit),
         'a run with no --set injects the probe gate alone');
+
+    // A value that holds a quote is escaped so the pair list compiles back to it.
+    const quoted = path.join(folder, 'quoted.Farabad.pbo');
+    const pairs = probeInit([{ name: 'BRP_face', value: '"PersianHead_A3_01"' }]);
+    ok(pairs.includes('BRP_probeSettings = [["BRP_face","""PersianHead_A3_01"""]];'),
+        'a quoted value is escaped in the pair list');
+    ok(/^BRP_face = "PersianHead_A3_01";$/m.test(pairs), 'the plain assignment keeps the value as stated');
+    probeCopy(input, quoted, probe, [{ name: 'BRP_face', value: '"PersianHead_A3_01"' }]);
+    ok(fs.existsSync(quoted), 'a copy with a quoted setting is written');
+}
+
+    // 13. `--sound` launches with the device and the default keeps it off.
+{
+    equal(parseArguments(['node', 's', 'r.pbo']).sound, false, 'a run is silent unless it states --sound');
+    equal(parseArguments(['node', 's', 'r.pbo', '--sound']).sound, true, '--sound is a sound run');
+    equal(parseArguments(['node', 's', 'r.pbo', '--sound', '--set', 'BRP_pool=false']).settings,
+        [{ name: 'BRP_pool', value: 'false' }], 'a sound run takes a setting beside it');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });
