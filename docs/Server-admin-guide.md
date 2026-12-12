@@ -213,6 +213,36 @@ The recorder writes these lines when a mission starts:
 | `DREWSKI_MISSION_OBJECTS\|captured=<n>` | The recorder took a snapshot of `<n>` static mission objects. |
 | `DREWSKI_HIDDEN_TERRAIN\|captured=<n>\|failed=<n>\|complete=<true\|false>\|tiles=<n>/<n>\|elapsedSeconds=<n>` | The hidden terrain survey ended. `complete=false` means the survey did not read every tile. |
 
+The recorder also writes these lines at the start and at the end of a round.
+They name the engine capability and the capture totals for the round:
+
+| Line | Meaning |
+| --- | --- |
+| `BELLUM_ENGINE\|version=<v>\|projectiles=available` | The engine is Arma 3 2.10 or later. The recorder captures a thrown or script-created projectile, as well as a fired round. |
+| `BELLUM_ENGINE\|version=<v>\|projectiles=unavailable\|minVersion=2.10` | The engine is older than 2.10. The recorder captures every other event, but not a thrown or script-created projectile. Run Arma 3 2.10 or later to capture it. The next line reads `BELLUM_ENGINE\|consequence=a thrown or script-created projectile is not captured`. |
+| `BELLUM_ENGINE\|version=<v>\|projectiles=unknown` | The recorder could not read the engine version, so it leaves projectile capture on. An unknown version is no proof that the event is missing. |
+| `BELLUM_RECORDER_HEALTH\|END\|loss=<reasons>\|projectiles=seen:<n>,claimed:<n>,rejected:<n>,deduped:<n>\|localDropped:<n>` | The recorder ended the round. It names the dropped rows and the capture totals for the round. |
+
+`<v>` reads as `<major>.<minor>.<build>`, for example `2.10.152`. When the
+version did not read, `<v>` holds the raw engine value.
+
+The closing health line explains each count:
+
+| Field | Meaning |
+| --- | --- |
+| `loss` | One pair per drop reason, as `[[<reason>,<n>],...]`. It reads `[]` when the recorder dropped no rows. |
+| `seen` | The projectiles that `ProjectileCreated` reported to the recorder. |
+| `claimed` | The projectiles the recorder took. A shot taken on the fired path counts here too. |
+| `rejected` | A created projectile that the recorder skipped. The projectile had no shooter, the shooter had no recorder identity, or the pending list was full. |
+| `deduped` | A created projectile that the fired path had already claimed. The recorder counts it and skips it. A weapon round reaches both paths. |
+| `localDropped` | The local events that the recorder could not keep. It covers a full queue, a full trace table and a trace that ran past its limit. It also covers a lost owner, a carrier that left the machine and a projectile type name over 128 characters. |
+
+The counts belong to the server machine. The recorder keeps one count on each
+machine, and only the server writes this line. In a healthy round, `rejected` and
+`localDropped` stay at or near zero, `loss` reads `[]`, and `deduped` stays close
+to `seen`. `seen` much larger than `claimed`, with `rejected` high, means the
+capture is missing projectiles. Check the `BELLUM_ENGINE` line above.
+
 The viewer writes these lines when a replay runs. The first rows name a class or
 a model that the current mod set does not supply. The last rows report the load
 work and the effect cost.
