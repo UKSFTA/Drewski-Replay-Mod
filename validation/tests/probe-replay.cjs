@@ -76,8 +76,8 @@ function row(result, check) {
     ok(result.pass, 'the healthy record passes');
     equal(result.code, 0, 'a pass returns 0');
     equal(result.rows.map(entry => entry.check),
-        ['replay start', 'seek', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'control',
-            'frame gap', 'fallback', 'clock', 'log integrity'],
+        ['replay start', 'seek', 'runtime', 'warm-up', 'marks', 'replay end', 'safety',
+            'backward seek', 'control', 'frame gap', 'fallback', 'clock', 'log integrity'],
         'the table holds every row in order');
     ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
 }
@@ -624,6 +624,34 @@ function maxGapOf(record) {
     });
     equal(row(absent, 'wedge').ok, false, 'a run with no forced mark fails the row');
     equal(absent.code, 5, 'a forced display that never opened exits 5');
+}
+
+// 15. A backward jump is a seek, not a stall: the clock moved, so nothing is stuck.
+{
+    const jumped = parseLines(healthy().concat([
+        line('DRPROBE|seek|60000|40000|back', 30000)
+    ]));
+    equal(jumped.jumps.length, 1, 'a backward jump parses');
+    equal([jumped.jumps[0].from, jumped.jumps[0].to], [60000, 40000], 'the jump states both times');
+    equal(jumped.seek, null, 'a backward jump is not read as a stated seek');
+
+    const passed = judge(jumped);
+    equal(row(passed, 'backward seek').ok, true, 'a run with a jump and no stall passes the row');
+    equal(passed.code, 0, 'a backward seek passes');
+
+    const stopped = judge(parseLines(healthy().concat([
+        line('DRPROBE|safety|stall|40000', 31000)
+    ])));
+    equal(row(stopped, 'safety').ok, false, 'a clock that stops fails the safety row');
+    equal(row(stopped, 'backward seek').ok, true, 'a stall with no jump is not excused by the new row');
+    equal(stopped.code, 4, 'a stall without a backward jump still fails');
+
+    const both = judge(parseLines(healthy().concat([
+        line('DRPROBE|seek|60000|40000|back', 30000),
+        line('DRPROBE|safety|stall|40000', 31000)
+    ])));
+    equal(row(both, 'backward seek').ok, false, 'a stall inside the stall window after a jump fails the row');
+    equal(both.code, 4, 'a stall after a jump still fails the run');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });

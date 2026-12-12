@@ -131,6 +131,7 @@ function parseLines(entries) {
         stopping: null,
         fallbacks: [],
         focus: [],
+        jumps: [],
         state: null,
         warm: null,
         unwarmed: [],
@@ -176,6 +177,16 @@ function parseLines(entries) {
             if (wallMs !== null && durationMs !== null && actors !== null && entities !== null) {
                 mark = { wallMs, durationMs, actors, entities };
                 record.ready = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'seek' && fields.length >= 5 && fields[4] === 'back') {
+            // A backward jump the probe observed and weighed as a seek. The
+            // stated seek a run asks for is the same tag with two fields, so the
+            // third field tells them apart.
+            const from = number(fields[2]);
+            const to = number(fields[3]);
+            if (from !== null && to !== null) {
+                mark = { from, to };
+                record.jumps.push(Object.assign({ at }, mark));
             }
         } else if (kind === 'seek' && fields.length >= 4) {
             const requested = number(fields[2]);
@@ -443,6 +454,22 @@ function judge(record, options) {
         'absent',
         record.safety === null ? 'absent' : record.safety.reason + ' at ' + record.safety.replayMs + ' ms',
         record.safety === null);
+
+    // A backward jump is a seek. The probe weighs it as one and never reports it
+    // as a stall, so a stall that follows a jump inside the stall window is the
+    // fault this rule exists to keep out: the clock moved, so nothing was stuck.
+    const limit = record.limit === null ? 15 : record.limit.stall;
+    const afterJump = record.jumps.filter(jump => record.safety !== null
+        && record.safety.reason === 'stall'
+        && record.safety.replayMs >= jump.to
+        && record.safety.replayMs - jump.to <= (limit + 1) * 1000);
+    add('backward seek',
+        'a jump back is a seek, and no stall follows one',
+        record.jumps.length === 0
+            ? 'no backward jump'
+            : record.jumps.length + ' jump(s), ' + afterJump.length + ' followed by a stall'
+                + (afterJump.length === 0 ? '' : ' at ' + afterJump[0].to + ' -> ' + record.safety.replayMs),
+        afterJump.length === 0);
 
     const control = record.safety !== null && record.safety.reason === 'control';
     const lost = record.focus.filter(mark => mark.focused === 0).length;

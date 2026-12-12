@@ -209,6 +209,16 @@ BRP_fnc_probeFrame={
                 diag_log format ["DRPROBE|focus|%1|%2",[0,1] select BRP_probeFocused,round BRP_time];
             };
             if (BRP_playing && {_focused}) then {BRP_probeGapMax=BRP_probeGapMax max _gap;};
+            // A backward jump is a seek, not a stall: the clock moved, so
+            // nothing is stuck, and a person may jump back at any time. The
+            // baseline moves to the new time and the deadline to now, and the
+            // jump is logged once so the report shows why the run did not stall.
+            // A clock that stops without a jump still runs into the stall below.
+            if (BRP_time<BRP_probeProgressTime) then {
+                diag_log format ["DRPROBE|seek|%1|%2|back",round BRP_probeProgressTime,round BRP_time];
+                BRP_probeProgressTime=BRP_time;
+                BRP_probeProgressAt=_now;
+            };
             if (BRP_time>BRP_probeProgressTime+500) then {BRP_probeProgressAt=_now;BRP_probeProgressTime=BRP_time;};
             // A client without focus holds the runtime's clock, so that time is not
             // a stall and is not weighed. Time held without focus is a control
