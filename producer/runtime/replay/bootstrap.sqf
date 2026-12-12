@@ -243,6 +243,7 @@ BRP_frameEH = addMissionEventHandler ["EachFrame", {
             if (diag_tickTime >= (missionNamespace getVariable ["BRP_nvgCheck",0])) then {
                 BRP_nvgCheck=diag_tickTime+1;
                 {private _o=_x select 2; if ((_o getVariable ["BRP_nvgPosition",-1])>=0) then {[_o] call BRP_fnc_syncNVG;};} forEach BR102_near;
+                call BRP_fnc_uiFollowSafeZone;
             };
             BRP_profileRender=(diag_tickTime-_renderStart)*1000;
             private _fxStart=diag_tickTime;
