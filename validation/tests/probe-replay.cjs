@@ -9,7 +9,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { parseLines, parseText, judge, maxGap, FRAME_CEILING_MS, CLOCK_SHARE } = require('../probe-replay.cjs');
+const { member, savePbo } = require('../../producer/portable/lib/pbo-runtime.cjs');
+const {
+    parseLines, parseText, judge, maxGap, fallbackClasses,
+    boundFor, FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
+} = require('../probe-replay.cjs');
 
 const script = path.join(__dirname, '..', 'probe-replay.cjs');
 const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-replay-test-'));
@@ -180,6 +184,49 @@ function maxGapOf(record) {
     equal(bare.end.replayMs, quoted.end.replayMs, 'the quote does not change the end mark');
 }
 
+// 9b. The bound comes from the replay, so a run can always outlast it.
+{
+    equal(boundFor(612000), 612 + LOAD_ALLOWANCE + RUN_SLACK, 'a 612 s replay derives its bound');
+    equal(boundFor(612000), 972, 'the derived bound of the 612 s replay is 972 s');
+    equal(boundFor(87788), 448, 'the derived bound of the 88 s replay is 448 s');
+    equal(boundFor(null), DEFAULT_TIMEOUT, 'a replay with no stated duration takes the default');
+    equal(boundFor(0), DEFAULT_TIMEOUT, 'a zero duration takes the default');
+}
+
+// 9c. The fallback policy: strict by default, reported when allowed.
+{
+    const text = healthy().map(entry => entry.text.replace(/^19:05:49 "/, '').replace(/"$/, ''));
+    const withFallback = text.concat([
+        'DREWSKI_FALLBACK|class=B_MRAP_01_F|model=none',
+        'DREWSKI_FALLBACK|class=rhs_btr80|model=none'
+    ]);
+    const stamped = withFallback.map((body, at) => ({ text: body, at: at * 1000 }));
+    const strict = judge(parseLines(stamped));
+    equal(row(strict, 'fallback').ok, false, 'the strict policy fails on a fallback');
+    equal(strict.code, 4, 'the strict policy returns 4');
+    ok(/no DREWSKI_FALLBACK line/.test(row(strict, 'fallback').expected), 'the strict row states its contract');
+
+    const allowed = judge(parseLines(stamped), { fallback: 'allow' });
+    equal(row(allowed, 'fallback').ok, true, 'the allowed policy reports and does not fail');
+    ok(/2/.test(row(allowed, 'fallback').measured), 'the allowed row states the count');
+    ok(/B_MRAP_01_F/.test(row(allowed, 'fallback').measured), 'the allowed row names a missing class');
+    ok(/allowed/.test(row(allowed, 'fallback').expected), 'the allowed row states that content was allowed');
+    equal(allowed.code, 0, 'an allowed fallback still passes the run');
+
+    const many = allowed;
+    const four = text.concat([
+        'DREWSKI_FALLBACK|class=A|model=none',
+        'DREWSKI_FALLBACK|class=B|model=none',
+        'DREWSKI_FALLBACK|class=C|model=none',
+        'DREWSKI_FALLBACK|class=D|model=none'
+    ]);
+    equal(fallbackClasses(parseLines(four.map((body, at) => ({ text: body, at })))).length, 4,
+        'every stale class is collected');
+    ok(/\.\.\./.test(row(judge(parseLines(four.map((body, at) => ({ text: body, at }))),
+        { fallback: 'allow' }), 'fallback').measured), 'a run names three classes and states there are more');
+    ok(many !== null, 'the allowed policy holds its record');
+}
+
 // 10. The command states 2 for an input it cannot read and 3 for a
 // prerequisite it names, and never launches for either.
 {
@@ -192,6 +239,17 @@ function maxGapOf(record) {
     const unreadable = spawnSync(process.execPath, [script, nothing], { encoding: 'utf8' });
     equal(unreadable.status, 2, 'a file that is not a PBO returns 2');
     ok(/is not a replay PBO/.test(unreadable.stderr), 'a file that is not a PBO is named');
+
+    // A replay whose manifest states 612 s, so a 60 s bound cannot outlast it.
+    const long = path.join(folder, 'long.Farabad.pbo');
+    savePbo(long, [
+        member('init.sqf', Buffer.from('BRP_probe = true;\n')),
+        member('replay\\manifest.sqf', Buffer.from('[1,"Farabad","Probe",612000,15000,42,[],[0,0,0],[]]'))
+    ]);
+    const refused = spawnSync(process.execPath, [script, long, '--timeout', '60'], { encoding: 'utf8' });
+    equal(refused.status, 2, 'a bound below the replay is refused with 2');
+    ok(/612 s and this run needs at least 972 s/.test(refused.stderr), 'the refusal names the duration and the minimum');
+    ok(/--timeout 972/.test(refused.stderr), 'the refusal states the bound to use');
 
     const fixture = path.join(folder, 'fixture.pbo');
     fs.writeFileSync(fixture, 'still not a pbo\n');

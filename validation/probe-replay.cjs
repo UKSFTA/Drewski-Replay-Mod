@@ -51,6 +51,12 @@ const MARKER = 'DRPROBE|';
 // A capture stalls this client's frame by about six seconds, so it is off by
 // default and taken after the first second, never on the ready mark.
 const CAPTURE_MARKS = ['t5', 't40'];
+// The harness bound is derived from the replay, because a bound shorter than
+// the replay cannot produce a verdict about it. The probe mode's own limits are
+// the floor: it allows 240 s to reach the first frame and ends a run that
+// outlives its own length by 120 s.
+const LOAD_ALLOWANCE = 240;
+const RUN_SLACK = 120;
 const DEFAULT_TIMEOUT = 480;
 
 function sleep(ms) {
@@ -288,10 +294,16 @@ function judge(record, options) {
         gap === null ? 'no mark' : gap + ' ms',
         gap !== null && gap <= ceiling);
 
+    const allow = options !== undefined && options.fallback === 'allow';
+    const missing = fallbackClasses(record);
     add('fallback',
-        'no DREWSKI_FALLBACK line',
-        String(record.fallbacks.length),
-        record.fallbacks.length === 0);
+        allow ? 'missing content allowed: reported, not failed' : 'no DREWSKI_FALLBACK line',
+        record.fallbacks.length === 0
+            ? '0'
+            : record.fallbacks.length + (missing.length === 0
+                ? ''
+                : ' (' + missing.slice(0, 3).join(', ') + (missing.length > 3 ? ', ...' : '') + ')'),
+        allow || record.fallbacks.length === 0);
 
     const clock = clockOf(record);
     add('clock',
@@ -309,6 +321,22 @@ function judge(record, options) {
 
     const pass = rows.every(row => row.ok);
     return { rows, pass, code: pass ? 0 : 4 };
+}
+
+// The least a run can take: the replay at its own rate, the time the probe mode
+// allows to reach the first frame, and the slack it allows past the end.
+function boundFor(durationMs) {
+    if (!Number.isFinite(durationMs) || durationMs <= 0) return DEFAULT_TIMEOUT;
+    return Math.ceil(durationMs / 1000) + LOAD_ALLOWANCE + RUN_SLACK;
+}
+
+function fallbackClasses(record) {
+    const names = [];
+    for (const line of record.fallbacks) {
+        const found = line.match(/class=([^|"\s]+)/);
+        if (found !== null && !names.includes(found[1])) names.push(found[1]);
+    }
+    return names;
 }
 
 function table(result) {
@@ -633,14 +661,23 @@ function capture(paths, name) {
 // --------------------------------------------------------------- the command
 
 function parseArguments(argv) {
-    const options = { replay: '', keep: false, capture: false, timeout: DEFAULT_TIMEOUT, mod: '' };
+    const options = {
+        replay: '', keep: false, capture: false, fallback: 'strict',
+        timeout: DEFAULT_TIMEOUT, stated: false, mod: ''
+    };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
         const argument = rest[index];
         if (argument === '--keep') options.keep = true;
         else if (argument === '--capture') options.capture = true;
-        else if (argument === '--timeout') options.timeout = Number(rest[index += 1]);
-        else if (argument.startsWith('--timeout=')) options.timeout = Number(argument.split('=')[1]);
+        else if (argument === '--allow-fallback') options.fallback = 'allow';
+        else if (argument === '--timeout') {
+            options.timeout = Number(rest[index += 1]);
+            options.stated = true;
+        } else if (argument.startsWith('--timeout=')) {
+            options.timeout = Number(argument.split('=')[1]);
+            options.stated = true;
+        }
         else if (argument === '--mod') options.mod = rest[index += 1] || '';
         else if (argument.startsWith('--mod=')) options.mod = argument.split('=')[1];
         else if (argument.startsWith('--')) throw new Absent('unknown option `' + argument + '`');
@@ -704,6 +741,7 @@ function main(argv) {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-probe-'));
     const profiles = path.join(work, 'profiles');
     let child = null;
+    let bound = 0;
     const outcome = (code) => {
         if (!options.keep) {
             try {
@@ -728,19 +766,35 @@ function main(argv) {
         const name = 'ReplayProbe.' + world;
         const mission = path.join(area, name + '.pbo');
         const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'));
+
+        // The bound comes from the copy's own manifest, element 3, so a stated
+        // bound that cannot outlast the replay is refused before the client
+        // starts and the end row is never lost to a short bound.
+        const durationMs = durationOf(mission);
+        const minimum = boundFor(durationMs);
+        if (options.stated && options.timeout < minimum) {
+            console.error('probe-replay: the replay is ' + Math.round((durationMs || 0) / 1000)
+                + ' s and this run needs at least ' + minimum + ' s (the replay, '
+                + LOAD_ALLOWANCE + ' s to reach the first frame and ' + RUN_SLACK + ' s of slack); '
+                + 'state --timeout ' + minimum + ' or more');
+            return outcome(2);
+        }
+        bound = options.stated ? options.timeout : minimum;
+
         const cfg = path.join(area, 'autotest.cpp');
         fs.writeFileSync(cfg,
             'class TestMissions\n{\n\tclass ReplayProbe\n\t{\n'
             + '\t\tmission = "C:\\armaprobe\\' + path.basename(area) + '\\' + name + '";\n'
             + '\t};\n};\n');
         const mod = resolveMod(work, options.mod);
-        const duration = durationOf(input);
 
         console.log('probe-replay: ' + input);
         console.log('  client   ' + path.join(GAME_DIR, BINARY));
         console.log('  proton   ' + PROTON);
         console.log('  prefix   ' + PREFIX);
-        console.log('  terrain  ' + world + (duration === null ? '' : ', ' + Math.round(duration / 1000) + ' s of replay'));
+        console.log('  terrain  ' + world + (durationMs === null ? '' : ', ' + Math.round(durationMs / 1000) + ' s of replay'));
+        console.log('  bound    ' + bound + ' s' + (options.stated ? ' (stated)' : ' (replay + '
+            + LOAD_ALLOWANCE + ' s load + ' + RUN_SLACK + ' s slack)'));
         console.log('  copy     ' + mission);
         console.log('  inject   BRP_probe = true and the probe call in init.sqf, replay\\probe.sqf added ('
             + copy.members + ' members repacked, ' + copy.injected + ' changed)');
@@ -766,8 +820,8 @@ function main(argv) {
         const shots = [];
 
         while (true) {
-            if (Date.now() - started > options.timeout * 1000) {
-                console.error('probe-replay: the run passed its ' + options.timeout + ' s bound');
+            if (Date.now() - started > bound * 1000) {
+                console.error('probe-replay: the run passed its ' + bound + ' s bound');
                 break;
             }
             if (report === null) {
@@ -827,7 +881,7 @@ function main(argv) {
         }
 
         const record = report === null ? parseLines([]) : parseReport(fs.readFileSync(report, 'utf8'));
-        const result = judge(record);
+        const result = judge(record, { fallback: options.fallback });
         console.log('');
         console.log(table(result));
         if (shots.length !== 0) console.log('  captures ' + shots.join(' '));
@@ -855,4 +909,7 @@ if (require.main === module) {
     process.exitCode = main(process.argv);
 }
 
-module.exports = { parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, FRAME_CEILING_MS, CLOCK_SHARE };
+module.exports = {
+    parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
+    boundFor, FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
+};
