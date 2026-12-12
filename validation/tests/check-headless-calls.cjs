@@ -92,12 +92,43 @@ function cases() {
     fs.mkdirSync(nowhere);
     assert.equal(spawnSync(process.execPath, [script, '--runtime', nowhere], { encoding: 'utf8' }).status, 2, 'no bootstrap is a setup fault');
 
+    const stateGap = runtime('state-gap', {
+        'headless.sqf': compiled('a.sqf'),
+        'a.sqf': 'BRP_fnc_one={\n    private _v=BRP_lightOverride;\n};\n',
+    });
+    assert.deepEqual(gate.inspect(stateGap).state.map(item => item.name), ['BRP_lightOverride'], 'a state read with no assignment in the set is named once');
+    assert.equal(spawnSync(process.execPath, [script, '--runtime', stateGap], { encoding: 'utf8' }).status, 1, 'an open state name exits 1');
+
+    const stateSet = runtime('state-set', {
+        'headless.sqf': compiled('a.sqf') + 'BRP_lightOverride=false;\n',
+        'a.sqf': 'BRP_fnc_one={if (BRP_lightOverride) then {};\n    BRP_lightDate=[];\n};\n',
+    });
+    assert.deepEqual(gate.inspect(stateSet).state, [], 'a stated name passes and an assignment target is not a read');
+
+    const stateGuard = runtime('state-guard', {
+        'headless.sqf': compiled('a.sqf'),
+        'a.sqf': 'BRP_fnc_one={\n    if (!isNil "BRP_layerIds" && {1 in BRP_layerIds}) then {};\n};\n',
+    });
+    assert.deepEqual(gate.inspect(stateGuard).state, [], 'a name the set guards with isNil is closed');
+
+    const stateProvided = runtime('state-provided', {
+        'headless.sqf': compiled('a.sqf'),
+        'a.sqf': 'BRP_fnc_one={if (BRP_bakeGroups>0) then {};\n};\n',
+    });
+    assert.deepEqual(gate.inspect(stateProvided).state, [], 'a name the mission init provides is not a runtime gap');
+
+    const stateString = runtime('state-string', {
+        'headless.sqf': compiled('a.sqf'),
+        'a.sqf': 'BRP_fnc_one={private _v=missionNamespace getVariable ["BRP_absent",0];\n};\n',
+    });
+    assert.deepEqual(gate.inspect(stateString).state, [], 'a name inside a string is not a read');
+
     const real = path.join(__dirname, '..', '..', 'producer', 'runtime');
     const live = gate.inspect(real);
     assert.deepEqual(calls(live), [], 'the shipped runtime states every name its compiled set calls');
     assert.equal(spawnSync(process.execPath, [script], { encoding: 'utf8' }).status, 0, 'the default runtime passes');
 
-    return ['resolved across files', 'gap named', 'stub resolves', 'skipped file', 'comments', 'call shapes', 'one finding a line', 'absent file', 'no bootstrap', 'shipped runtime'];
+    return ['resolved across files', 'gap named', 'stub resolves', 'skipped file', 'comments', 'call shapes', 'one finding a line', 'absent file', 'no bootstrap', 'shipped runtime', 'state gap named', 'state set', 'state guard', 'state provided', 'state string'];
 }
 
 try {
