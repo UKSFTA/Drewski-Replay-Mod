@@ -17,7 +17,7 @@ while {diag_tickTime<_until && {!isNull _control}} do {
         if (_running && {_fresh} && {_packets>0}) then {_title="Recording enabled"; _color="#91dcc0";};
         if (!_running) then {_title="Recording ended";};
 
-        _body=format ["%1 log packets | payload ~%2 KB<br/>Excludes RPT timestamps/other mods",_packets,(_bytes/1024) toFixed 1,_dropped];
+        _body=format ["%1 log packets | payload ~%2 KB | %3 dropped<br/>Excludes RPT timestamps/other mods",_packets,(_bytes/1024) toFixed 1,_dropped];
 
     };
     _control ctrlSetStructuredText parseText format ["<t size='0.9' color='%1'>%2</t><br/><t size='0.7'>%3</t>",_color,_title,_body];
