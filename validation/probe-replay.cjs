@@ -1133,9 +1133,11 @@ function durationOf(input) {
 
 // Written when the profile folder is created, so a stated window size reaches
 // the file rather than the value the module held at load.
-function profileText() {
+function profileText(fullscreen) {
+    // A fullscreen client takes the display's mode, so the window size in this
+    // profile is not a request the game can ignore.
     return 'language="English";\n'
-    + 'displayMode=0;\n'
+    + 'displayMode=' + (fullscreen ? 1 : 0) + ';\n'
     + 'winX=' + WINDOW.x + ';\n'
     + 'winY=' + WINDOW.y + ';\n'
     + 'winWidth=' + WINDOW.width + ';\n'
@@ -1161,11 +1163,12 @@ function launch(options) {
     const command = [
         PROTON,
         'run',
-        path.join(GAME_DIR, BINARY),
-        '-window',
-        '-noWindowBorder',
-        '-posX=' + WINDOW.x,
-        '-posY=' + WINDOW.y,
+        path.join(GAME_DIR, BINARY)
+    ];
+    // A borderless window keeps its own size under Wine, so a size stated in the
+    // profile is not honoured. Fullscreen takes the display's mode instead.
+    if (!options.fullscreen) command.push('-window', '-noWindowBorder', '-posX=' + WINDOW.x, '-posY=' + WINDOW.y);
+    command.push(
         '-noSplash',
         '-skipIntro',
         '-noPause',
@@ -1173,7 +1176,7 @@ function launch(options) {
         '-mod=' + windows(options.mod),
         '-profiles=' + windows(options.profiles),
         '-autotest=' + windows(options.cfg)
-    ];
+    );
     if (!options.sound) command.push('-nosound');
     return spawn(command[0], command.slice(1), {
         cwd: GAME_DIR,
@@ -1582,7 +1585,7 @@ function parseArguments(argv) {
         timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto',
         seek: null, fidelity: false, server: false, port: 0, pair: false, play: false,
         openDisplay: null, openFor: 10000, openForStated: false,
-        drift: null, driftWindow: DRIFT_WINDOW
+        drift: null, driftWindow: DRIFT_WINDOW, fullscreen: false, windowStated: false
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -1624,7 +1627,9 @@ function parseArguments(argv) {
             const size = /^(\d+)x(\d+)$/.exec(rest[index += 1] || '');
             if (!size) throw new Absent('--window states WIDTHxHEIGHT, and the value given is not');
             WINDOW = { x: 0, y: 0, width: Number(size[1]), height: Number(size[2]) };
+            options.windowStated = true;
         }
+        else if (argument === '--fullscreen') options.fullscreen = true;
         else if (argument === '--drift') options.drift = driftOf(rest[index += 1]);
         else if (argument.startsWith('--drift=')) options.drift = driftOf(argument.slice('--drift='.length));
         else if (argument === '--drift-window') options.driftWindow = Number(rest[index += 1]);
@@ -1672,6 +1677,9 @@ function parseArguments(argv) {
     }
     if (options.openForStated && options.openDisplay === null) {
         throw new Absent('--open-for states how long a forced display stays open, so it needs --open-display');
+    }
+    if (options.fullscreen && options.windowStated) {
+        throw new Absent('--fullscreen and --window are alternatives, and both are stated');
     }
     return options;
 }
@@ -1816,7 +1824,7 @@ function main(argv) {    let options;
 
     try {
         fs.mkdirSync(profiles, { recursive: true });
-        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), profileText());
+        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), profileText(options.fullscreen));
         fs.mkdirSync(area, { recursive: true });
 
         // The autotest mission resolves as `<name>.<world>`: the engine opens
@@ -1907,7 +1915,9 @@ function main(argv) {    let options;
         }
         console.log('  runtime  ' + plan.text);
         if (!options.server) {
-            console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
+            console.log('  display  ' + (options.fullscreen
+                ? 'fullscreen (the display mode)'
+                : WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y));
         }
         console.log('  sound    ' + (options.sound ? 'on' : 'off (-nosound)'));
 
