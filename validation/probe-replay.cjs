@@ -496,12 +496,12 @@ function settingOf(pair) {
 
 
 // A replay embeds the runtime it was exported with, so an archive can hold code
-// from before a fix. The warm-up pass is the one file the copy takes from this
-// checkout, because the archived replays here were exported before that fix and
-// the probe must weigh the pass as the repository ships it. Every other runtime
-// file stays as the archive holds it, because the page layout of an older export
-// is read only by the runtime of its own day.
-const SHIPPED = ['warmup.sqf'];
+// from before a fix. The warm-up pass and the powertrain controller are the files
+// the copy takes from this checkout, because the archived replays here were
+// exported before those fixes and the probe must weigh them as the repository
+// ships them. Every other runtime file stays as the archive holds it, because the
+// page layout of an older export is read only by the runtime of its own day.
+const SHIPPED = ['warmup.sqf', 'powertrain.sqf'];
 
 function shippedRuntime() {
     const root = path.join(REPO, 'producer/runtime/replay');

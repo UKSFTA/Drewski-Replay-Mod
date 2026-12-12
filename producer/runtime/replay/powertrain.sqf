@@ -88,6 +88,22 @@ BRP_fnc_powertrain={
     params ["_o","_velocity"];
     private _native=(_o isKindOf "Air" || {_o isKindOf "LandVehicle"} || {_o isKindOf "Ship"}) && {!(_o getVariable ["BRP_dead",false])};
     _o setVariable ["BRP_nativePower",_native];
+    // A replayed aircraft is flown by its recorded transform, never by the native
+    // engine controller. Starting the engine on an aircraft whose pilot seat holds
+    // a recorded puppet crashes the client (C0000005) on the first placement, with
+    // or without an AI order and with or without a forced speed. An AI move order
+    // also fights the transform that owns the pose, so aircraft keep their engine
+    // controller and pilot AI off; the model, its animation and its placement stay
+    // native. The engine starts only after the first recorded pose is committed.
+    private _air=_o isKindOf "Air";
+    if (_air) then {
+        if (isNil "BRP_airNote") then {BRP_airNote=createHashMap;};
+        private _airClass=typeOf _o;
+        if !(BRP_airNote getOrDefault [_airClass,false]) then {
+            BRP_airNote set [_airClass,true];
+            diag_log format ["DREWSKI_POWER|class=%1|air=transform-driven|engineController=off|reason=native engine start crashes the client",_airClass];
+        };
+    };
     if (!_native) exitWith {
         [_o,false] call BRP_fnc_replayBrakes;
         if (!isNull (_o getVariable ["BRP_powerDriver",objNull])) then {[_o] call BRP_fnc_stopPowertrain; _o setVariable ["BRP_powerDriver",objNull];};
@@ -112,9 +128,10 @@ BRP_fnc_powertrain={
     private _driver=driver _o;
     private _previous=_o getVariable ["BRP_powerDriver",objNull];
     if (_previous!=_driver && {!isNull _previous} && {objectParent _previous==_o || {isNull objectParent _previous}}) then {[_previous] call BRP_fnc_releasePowerDriver;};
-    // An engine-on empty aircraft still needs an AI controller. Never replace a
+    // An engine-on empty vehicle still needs an AI controller. Never replace a
     // recorded driver: seat() removes this invisible local agent before boarding.
-    if (_engine && {isNull _driver} && {getNumber (configFile >> "CfgVehicles" >> typeOf _o >> "hasDriver")>0}) then {
+    // An aircraft has no native engine controller, so it needs no helper pilot.
+    if (_engine && {!_air} && {isNull _driver} && {getNumber (configFile >> "CfgVehicles" >> typeOf _o >> "hasDriver")>0}) then {
         private _class=getText (configFile >> "CfgVehicles" >> typeOf _o >> "crew");
         if (!isClass (configFile >> "CfgVehicles" >> _class)) then {
             _class=[getText (configFile >> "CfgVehicles" >> typeOf _o >> "faction")] call BRP_fnc_crewFallback;
@@ -137,13 +154,13 @@ BRP_fnc_powertrain={
     };
     _o setVariable ["BRP_powerDriver",_driver];
     _o setVariable ["BRP_powerStamp",[_engine,_driver]];
-    if (!isNull _driver) then {
+    if (!isNull _driver && {!_air}) then {
         if (isNil {_driver getVariable "BRP_powerAI"}) then {_driver setVariable ["BRP_powerAI",[_driver checkAIFeature "MOVE",_driver checkAIFeature "PATH"]];};
         if (_engine) then {
             _driver enableAI "MOVE"; _driver enableAI "PATH";
             if (diag_tickTime>=(_o getVariable ["BRP_powerOrderNext",-1]) || {_previous!=_driver}) then {
                 private _heading=if (_speed>1) then {vectorNormalized _velocity} else {vectorDir _o};
-                private _ahead=if (_o isKindOf "Air") then {(_speed*12) max 500} else {(_speed*5) max 30};
+                private _ahead=(_speed*5) max 30;
                 if (_o isKindOf "Car") then {
                     // CarX needs a driving path, not merely an aircraft-style
                     // destination. Stop the normal AI once before taking path control.
@@ -161,10 +178,14 @@ BRP_fnc_powertrain={
     if (_engine && {fuel _o<0.01}) then {_o setFuel 1;};
     // AI throttle is requested via desired speed. This is an approximation for old
     // captures, not a claim of recovered throttle/RPM. Small idle demand keeps RHS
-    // C-130 engines awake on the ground without asking for takeoff power.
+    // C-130 engines awake on the ground without asking for takeoff power. A forced
+    // speed contradicts the recorded velocity that the transform applies each
+    // frame, so aircraft are left on their default speed behaviour.
     private _demand=if (_speed<0.5) then {0.001} else {_speed*BRP_rate+2};
-    _o forceSpeed (if (_engine) then {_demand} else {-1});
-    _o engineOn _engine;
+    if (!_air) then {_o forceSpeed (if (_engine) then {_demand} else {-1});};
+    // An aircraft's engine starts only once its first recorded pose is committed,
+    // so the flight model never runs against the pose it was created with.
+    _o engineOn (_engine && {!_air || {!isNil {_o getVariable "BRP_powerTransform"}}});
     [_o,_run && {_speed>0.02}] call BRP_fnc_replayBrakes;
     // On-demand inspection only, not a per-frame log or automatic success claim.
     _o setVariable ["BRP_powerStatus",[_engine,isEngineOn _o,simulationEnabled _o,!isNull _driver,_speed,_o getSoundController "rpm",_o getSoundController "thrust"]];
