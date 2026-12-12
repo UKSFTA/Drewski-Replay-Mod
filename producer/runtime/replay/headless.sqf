@@ -9,6 +9,7 @@ if (!(missionNamespace getVariable ["BRP_headless",isDedicated])) exitWith {};
 if (!isDedicated) exitWith {};
 
 call compile preprocessFileLineNumbers "replay\read117.sqf";
+call compile preprocessFileLineNumbers "replay\cue-tracks.sqf";
 BRP_manifest = parseSimpleArray loadFile "replay\manifest.sqf";
 if (!(count BRP_manifest in [10,11,12]) || {(BRP_manifest select 0) != 1} || {toLower (BRP_manifest select 1) != toLower worldName}) exitWith {
     diag_log "DRHEADLESS|abort|missing or unsupported replay data";
@@ -87,7 +88,7 @@ BRP_seekAdvance = false; BRP_streaming=false;
 BRP_fnc_transportLive={BRP_playing && {(!BRP_loading || {BRP_streaming})} && {BRP_seekRequest<0 || {BRP_seekAdvance}}};
 BRP_prepared = []; BRP_prefetchFailed = -1;
 BRP_seekTarget=-1; BRP_seekDeadline=0; BRP_seekGeneration=0;
-BRP_fnc_cursorTime={if (BRP_seekTarget>=0) then {BRP_seekTarget} else {BRP_time}};
+BRP_fnc_cursorTime={[BRP_time, BRP_seekTarget] select (BRP_seekTarget>=0)};
 BRP_fnc_seek = {
     params ["_t",["_advance",false]];
     BRP_seekRequest=_t max 0 min BRP_duration; BRP_seekAdvance=_advance;
@@ -188,7 +189,7 @@ call BRP_fnc_warmPass;
 [] spawn {
     while {BRP_running} do {
         private _next=BRP_chunk+1;
-        if (!BRP_loading && {BRP_seekRequest<0} && {_next < (BRP_manifest select 5)} && {_next!=BRP_prefetchFailed} && {count BRP_prepared==0}) then {
+        if (!BRP_loading && {BRP_seekRequest<0} && {_next < (BRP_manifest select 5)} && {_next!=BRP_prefetchFailed} && {BRP_prepared isEqualTo []}) then {
             try {
                 private _loaded=[_next] call BRP_fnc_readChunk;
                 if (BRP_chunk+1==_next && {BRP_seekRequest<0}) then {BRP_prepared=[_next,_loaded select 0,_loaded select 1,_loaded select 2];};
@@ -257,7 +258,7 @@ BRP_headlessFrame={
                 BRP_seekRequest=-1;
             };
         };
-        if (count _ticket>0) then {_ticket call BRP_fnc_loadTime;};
+        if (_ticket isNotEqualTo []) then {_ticket call BRP_fnc_loadTime;};
         sleep 0.01;
     };
 };

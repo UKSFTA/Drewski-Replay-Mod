@@ -14,7 +14,7 @@ BR102_fnc_refreshRange={
     if (isMultiplayer && {!isServer} && {diag_tickTime>=(missionNamespace getVariable ["BR102_settingsDue",0])}) then {
         BR102_settingsDue=diag_tickTime+1;
         private _settings=[viewDistance,getObjectViewDistance select 0];
-        if !(_settings isEqualTo (missionNamespace getVariable ["BR102_sentSettings",[]])) then {
+        if (_settings isNotEqualTo (missionNamespace getVariable ["BR102_sentSettings",[]])) then {
             BR102_sentSettings=_settings;
             [_settings select 0,_settings select 1,[]] remoteExecCall ["BR102_fnc_viewerSettings",2];
         };
@@ -41,7 +41,7 @@ BR102_fnc_refreshRange={
         private _d2=_pos distanceSqr _cam;
         private _asleep=_o getVariable ["BR102_asleep",false];
         // Wake before the visibility edge, sleep slightly farther out to avoid chatter.
-        private _guard=if (_asleep) then {50} else {100};
+        private _guard=[100, 50] select (_asleep);
         private _limit=_radius+_guard;
         if (_d2>_limit*_limit && {!(_id in _pinned)} && {_hostId<0 || {!(_hostId in _pinned)}}) then {
             if (!_asleep) then {
@@ -49,7 +49,7 @@ BR102_fnc_refreshRange={
                 if (_kind==0) then {if (_o getVariable ["BRP_nativePower",false]) then {[_o] call BRP_fnc_stopPowertrain;}; _o setVariable ["BRP_powerStamp",[]]; [_o] call BRP_fnc_stopEngineAudio;};
                 _o enableSimulation false; _o setVariable ["BRP_simActive",false];
             };
-            if (isNull _parent && {!((_o getVariable ["BR102_proxy",[]]) isEqualTo _pos)}) then {
+            if (isNull _parent && {((_o getVariable ["BR102_proxy",[]]) isNotEqualTo _pos)}) then {
                 if (count _pose>=12) then {_o setPosWorld (_pose select 11);} else {_o setPosASL _pos;};
                 private _wreck=_o getVariable ["BRP_vehicleVisual",objNull];
                 if (!isNull _wreck) then {_wreck setPosWorld (getPosWorld _o);};

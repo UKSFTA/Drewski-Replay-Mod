@@ -38,7 +38,7 @@ BRP_fnc_dustPair={
         // An unknown surface falls back the same way the engine does.
         if (!isArray _entry) then {_entry=_side >> "Default";};
         private _wrappers=if (isArray _entry) then {getArray _entry} else {[]};
-        _pair pushBack (if (count _wrappers>0) then {[_wrappers select 0] call BRP_fnc_dustType} else {""});
+        _pair pushBack (if (_wrappers isNotEqualTo []) then {[_wrappers select 0] call BRP_fnc_dustType} else {""});
     } forEach ["Left","Right"];
     if ((_pair select 0)!="" || {(_pair select 1)!=""}) then {BRP_dustPairs set [_key,_pair];};
     _pair
@@ -83,7 +83,7 @@ BRP_fnc_dustVehiclePair={
 // otherwise from the model bounding box.
 BRP_fnc_dustPoint={
     params ["_vehicle","_side"];
-    private _name=if (_side=="Left") then {"dustbackleft"} else {"dustbackright"};
+    private _name=["dustbackright", "dustbackleft"] select (_side=="Left");
     private _point=_vehicle selectionPosition _name;
     if (_point isEqualTo [0,0,0]) then {
         private _box=boundingBoxReal _vehicle;
@@ -117,9 +117,9 @@ BRP_fnc_dustFrame={
                 if (count BRP_dustSources<8 && {(BRP_time-(_state param [1,-1e9]))>=300}) then {
                     private _surface=surfaceType (ASLToAGL _now);
                     if (_surface select [0,1]=="#" && {count _surface>1}) then {_surface=_surface select [1];};
-                    private _table=if (_vehicle isKindOf "Tank") then {"CfgDustEffectsTank"} else {"CfgDustEffectsCar"};
+                    private _table=["CfgDustEffectsCar", "CfgDustEffectsTank"] select (_vehicle isKindOf "Tank");
                     private _pair=[_vehicle,_surface] call BRP_fnc_dustVehiclePair;
-                    if (count _pair==0) then {_pair=[_table,_surface] call BRP_fnc_dustPair;};
+                    if (_pair isEqualTo []) then {_pair=[_table,_surface] call BRP_fnc_dustPair;};
                     for "_side" from 0 to 1 do {
                         private _type=_pair select _side;
                         if (_type!="" && {count BRP_dustSources<8}) then {

@@ -70,10 +70,10 @@ BRP_fnc_navGo={
     BRP_fov=0.75; BRP_fovTarget=0.75;
     BRP_follow=if (_follow) then {_id} else {-1}; BRP_followLast=if (_follow) then {getPosASLVisual _o} else {[]};
     BRP_navSelected=_id;
-    BRP_navMessage=format ["%1 %2",if (_follow) then {"Following"} else {"Jumped to"},(_c select 1) select 4];
+    BRP_navMessage=format ["%1 %2",["Jumped to", "Following"] select (_follow),(_c select 1) select 4];
 };
 BRP_fnc_navBack={
-    if (count BRP_navHistory==0) exitWith {};
+    if (BRP_navHistory isEqualTo []) exitWith {};
     
     call BRP_fnc_freeCamera;
     private _view=BRP_navHistory deleteAt (count BRP_navHistory-1);
@@ -155,18 +155,18 @@ BRP_fnc_navigationUI={
 BRP_fnc_navigationFrame={
     params ["_d"];
     private _follow=BRP_actors getOrDefault [BRP_follow,objNull];
-    private _mode=if (BRP_follow>=0) then {if (isNull _follow) then {"Waiting for player"} else {"Following"}} else {"Free camera"};
+    private _mode=if (BRP_follow>=0) then {["Following", "Waiting for player"] select (isNull _follow)} else {"Free camera"};
     private _status=_d displayCtrl 1054;
     if (DRC_mode!="free") then {_mode=DRC_label};
     if (DRC_mode in ["gun","vehicle"] && {DRC_mountWaiting}) then {_mode="Waiting for mount"};
     if ((ctrlText _status)!=_mode) then {_status ctrlSetText _mode;};
     if ((_d getVariable ["BRP_panel",""])!="players") exitWith {};
     (_d displayCtrl 1253) ctrlSetText format ["Motion  %1%2",round (100*DRC_motion),"%"];
-    (_d displayCtrl 1005) ctrlSetText (if (BRP_navDead) then {"All states"} else {"Living only"});
+    (_d displayCtrl 1005) ctrlSetText (["Living only", "All states"] select (BRP_navDead));
     private _o=BRP_actors getOrDefault [BRP_navSelected,objNull];
     private _valid=BRP_navSelected in (_d getVariable ["BRP_navIds",[]]) && {!isNull _o} && {!BRP_loading} && {BRP_seekTarget<0};
     {(_d displayCtrl _x) ctrlEnable _valid;} forEach [1007,1008];
-    (_d displayCtrl 1009) ctrlEnable (count BRP_navHistory>0);
+    (_d displayCtrl 1009) ctrlEnable (BRP_navHistory isNotEqualTo []);
     (_d displayCtrl 1011) ctrlSetText BRP_navMessage; (_d displayCtrl 1011) ctrlSetTooltip BRP_navMessage;
     if (diag_tickTime<(_d getVariable ["BRP_navNext",0]) || {BRP_loading}) exitWith {};
     _d setVariable ["BRP_navNext",diag_tickTime+0.75];
@@ -183,18 +183,18 @@ BRP_fnc_navigationFrame={
     private _old=_d getVariable ["BRP_navIds",[]];
     if (BRP_navSort==0 && {!(_d getVariable ["BRP_navForce",false])}) then {_ids=(_old select {_x in _ids})+(_ids-_old);};
     private _scroll=ctrlScrollValues _list;
-    private _rebuilt=!(_ids isEqualTo _old);
+    private _rebuilt=_ids isNotEqualTo _old;
     if (_rebuilt && {count _old>0}) then {BRP_rosterScroll=_scroll};
     _d setVariable ["BRP_navForce",false];_d setVariable ["BRP_navSync",true];
-    if !(_ids isEqualTo _old) then {lbClear _list;{private _i=_list lbAdd "";_list lbSetValue [_i,_x];} forEach _ids;_d setVariable ["BRP_navIds",_ids];};
+    if (_ids isNotEqualTo _old) then {lbClear _list;{private _i=_list lbAdd "";_list lbSetValue [_i,_x];} forEach _ids;_d setVariable ["BRP_navIds",_ids];};
     {private _id=_x;private _r=_rows select (_rows findIf {(_x select 1)==_id});_r params ["_sort","_entity","_name","_distance","_actor"];
-        private _state=if (_actor getVariable ["BRP_dead",false]) then {"DEAD"} else {if (!isNull objectParent _actor) then {"VEHICLE"} else {"FOOT"}};
+        private _state=if (_actor getVariable ["BRP_dead",false]) then {"DEAD"} else {["FOOT", "VEHICLE"] select (!isNull objectParent _actor)};
         _list lbSetText [_forEachIndex,format ["%1 | %2 m | %3",_name,round _distance,_state]];
     } forEach _ids;
     private _selectedRow=_ids find BRP_navSelected;
     if (lbCurSel _list!=_selectedRow) then {_list lbSetCurSel _selectedRow;};
-    if (_rebuilt) then {_list ctrlSetScrollValues (if (count _old>0) then {_scroll} else {BRP_rosterScroll});};
+    if (_rebuilt) then {_list ctrlSetScrollValues ([BRP_rosterScroll, _scroll] select (count _old>0));};
     _d setVariable ["BRP_navSync",false];
     (_d displayCtrl 1001) ctrlSetText format ["PLAYERS / %1",count _ids];
-    (_d displayCtrl 1010) ctrlSetText (if (count _ids==0) then {"No matching players now."} else {"Double-click to jump and follow."});
+    (_d displayCtrl 1010) ctrlSetText (["Double-click to jump and follow.", "No matching players now."] select (_ids isEqualTo []));
 };

@@ -2,6 +2,7 @@
 // Requests are coalesced and only a small list of event indices goes on the wire.
 if (!isDedicated || {!isNil "BR102_serverCount"}) exitWith {};
 call compile preprocessFileLineNumbers "replay\read117.sqf";
+call compile preprocessFileLineNumbers "replay\cue-tracks.sqf";
 setTimeMultiplier 0.1;
 private _manifest=parseSimpleArray loadFile "replay\manifest.sqf";
 if (count _manifest<10) exitWith {};
@@ -20,8 +21,8 @@ BR102_fnc_viewerSettings={
     if (count _sky==8) then {
         _sky params ["_date","_cloud","_rain","_fog","_wind","_waves","_lightning","_snap"];
         if !(_date isEqualTypeParams [0,0,0,0,0] && {_fog isEqualType 0 || {_fog isEqualType [] && {_fog isEqualTypeParams [0,0,0]}}} && {_wind isEqualTypeParams [0,0]} && {_snap isEqualType true} && {[_cloud,_rain,_waves,_lightning] isEqualTypeParams [0,0,0,0]}) exitWith {};
-        if !(date isEqualTo _date) then {setDate _date;};
-        private _seconds=if (_snap) then {0} else {5};
+        if (date isNotEqualTo _date) then {setDate _date;};
+        private _seconds=[5, 0] select (_snap);
         _seconds setOvercast _cloud; if (_snap) then {forceWeatherChange;};
         _seconds setFog _fog; _seconds setRain _rain; setWind [_wind select 0,_wind select 1,true];
         _seconds setWaves _waves; _seconds setLightnings _lightning;
@@ -76,7 +77,7 @@ BR102_fnc_seekPlan={
             };
             if ((_packet param [0,""]) isEqualTo "BT83") then {
                 private _plan=[_packet,_t] call BR102_fnc_seekPlan;
-                if (count BR102_serverRequest==0) then {
+                if (BR102_serverRequest isEqualTo []) then {
                     [_gen,_index,_t,_plan select 0,_plan select 1] remoteExecCall ["BR102_fnc_receiveSeek",_sender];
                 };
             };

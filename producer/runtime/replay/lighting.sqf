@@ -26,7 +26,7 @@ BRP_fnc_lightApply={
     };
     _values params ["_year","_month","_day","_hour","_minute"];
     private _leap=_year mod 4==0 && {_year mod 100!=0 || {_year mod 400==0}};
-    private _days=[31,if (_leap) then {29} else {28},31,30,31,30,31,31,30,31,30,31];
+    private _days=[31,[28, 29] select (_leap),31,30,31,30,31,31,30,31,30,31];
     if (_year<1900 || {_year>2100} || {_month<1 || {_month>12}} || {_day<1} || {_hour>23} || {_minute>59}) then {_valid=false;};
     if (_month>=1 && {_month<=12} && {_day>(_days select (_month-1))}) then {_valid=false;};
     // Arma's calendar omits Dec 31 in leap years; avoid silently selecting Jan 1.
@@ -42,7 +42,7 @@ BRP_fnc_lightApply={
 BRP_fnc_lightFrame={
     if (BRP_lightOverride && {diag_tickTime>=BRP_lightCheck}) then {
         BRP_lightCheck=diag_tickTime+1;
-        if !(date isEqualTo BRP_lightDate) then {setDate BRP_lightDate;};
+        if (date isNotEqualTo BRP_lightDate) then {setDate BRP_lightDate;};
     };
 };
 BRP_fnc_lightUI={
@@ -109,7 +109,7 @@ BRP_fnc_lightUI={
             BR91_weatherOverride=if ((ctrlIDC _button)==947) then {[944,945,946] apply {(round (sliderPosition (_d displayCtrl _x)))/100}} else {[]};
             BRP_environmentPending=+BR91_recordedWeather;
             [true] call BRP_fnc_applyEnvironment;
-            if (count BR91_weatherOverride==0) then {
+            if (BR91_weatherOverride isEqualTo []) then {
                 private _fog=BR91_recordedWeather select 3;
                 if (_fog isEqualType []) then {_fog=_fog select 0;};
                 {(_d displayCtrl (944+_forEachIndex)) sliderSetPosition _x;
@@ -127,7 +127,7 @@ BRP_fnc_lightUI={
 BRP_fnc_lightUIFrame={
     params ["_d"];
     if (isNull (_d displayCtrl 932) || {!ctrlShown (_d displayCtrl 932)}) exitWith {};
-    (_d displayCtrl 932) ctrlSetText (if (BRP_nvg) then {"Night vision: ON (V)"} else {"Night vision: OFF (V)"});
+    (_d displayCtrl 932) ctrlSetText (["Night vision: OFF (V)", "Night vision: ON (V)"] select (BRP_nvg));
     private _ready=count BR91_recordedWeather==8 && {!BRP_loading} && {BRP_seekTarget<0};
     {(_d displayCtrl _x) ctrlEnable _ready} forEach [947,948];
     (_d displayCtrl 931) ctrlEnable (count BRP_recordedDate==5);
@@ -135,5 +135,5 @@ BRP_fnc_lightUIFrame={
         private _digits=BRP_recordedDate apply {if (_x<10) then {"0"+str _x} else {str _x}};
         format ["%1-%2-%3  %4:%5",_digits select 0,_digits select 1,_digits select 2,_digits select 3,_digits select 4]
     } else {"Waiting for recording"};
-    (_d displayCtrl 940) ctrlSetStructuredText parseText format ["<t size='0.8'>%1   |   Recorded: %2<br/>WEATHER   /   %3</t>",BRP_lightMessage,_time,if (count BR91_weatherOverride==3) then {"Custom"} else {"Recorded"}];
+    (_d displayCtrl 940) ctrlSetStructuredText parseText format ["<t size='0.8'>%1   |   Recorded: %2<br/>WEATHER   /   %3</t>",BRP_lightMessage,_time,["Recorded", "Custom"] select (count BR91_weatherOverride==3)];
 };

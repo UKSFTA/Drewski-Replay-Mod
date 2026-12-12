@@ -36,7 +36,7 @@ BRP_fnc_vehicleHermite={
 BRP_fnc_vehicleCurve={
     params ["_o","_samples","_index","_f","_gap"];
     private _a=_samples select _index;private _b=_samples select ((_index+1) min (count _samples-1));
-    private _world=count _a>=12 && {count _b>=12};private _slot=if (_world) then {11} else {3};
+    private _world=count _a>=12 && {count _b>=12};private _slot=[3, 11] select (_world);
     private _p0=_a select _slot;private _p1=_b select _slot;
     // Never bridge a missing interval, duplicate timestamp, or recorded teleport.
     private _dt=_gap/1000;

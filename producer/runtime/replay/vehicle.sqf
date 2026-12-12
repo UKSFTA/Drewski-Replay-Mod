@@ -31,7 +31,7 @@ BR109_fnc_control = {
             if (!isNull _pilot && {simulationEnabled _o} && {call BRP_fnc_transportLive}) then {
                 // An AI pilot otherwise retracts its gear again on the next frame.
                 private _raise=if (_from==_to) then {_goal>=0.5} else {_to>_from};
-                _pilot action [if (_raise) then {"LandGearUp"} else {"LandGear"},_o];
+                _pilot action [["LandGear", "LandGearUp"] select (_raise),_o];
             };
         };
     };
@@ -51,7 +51,7 @@ BRP_fnc_rearDoorChannels={
         if (toLower getText (_x >> "source")=="door") then {_sources pushBack (toLower configName _x);};
     } forEach configProperties [configOf _o >> "AnimationSources","isClass _x",true];
     private _leaves=[];
-    if (count _sources==0) then {
+    if (_sources isEqualTo []) then {
         // No recorded door layout: keep the cargo van channels this replay has always used.
         _leaves=["door_4_source","door_4a_source","door_5_source","door_5a_source"];
     } else {

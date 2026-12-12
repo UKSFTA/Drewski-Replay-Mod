@@ -25,7 +25,7 @@ BRP_fnc_placeActor={
     if (isNull _o) exitWith {};
     private _world=(count _a>=12 && {count _b>=12});
     private _curve=if (_o isKindOf "CAManBase") then {[]} else {_o getVariable ["BRP_vehiclePose",[]]};
-    private _pos=if (count _curve==5) then {+(_curve select 0)} else {[_a,_b,_f,_gap,if (_world) then {11} else {3}] call BRP_fnc_smoothPosition};
+    private _pos=if (count _curve==5) then {+(_curve select 0)} else {[_a,_b,_f,_gap,[3, 11] select (_world)] call BRP_fnc_smoothPosition};
     if (!_world) then {_pos=[_pos] call BRP_fnc_worldPosition;};
     if ((!(_o isKindOf "CAManBase") && {!(_o getVariable ["BRP_nativePower",false])}) || {isNil {_o getVariable "BRP_originOffset"} && {!_world}}) then {_o setVectorDirAndUp [_dir,_up];};
     if (!_world) then {

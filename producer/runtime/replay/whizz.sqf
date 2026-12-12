@@ -12,11 +12,11 @@ BRP_fnc_whizzSound={
     private _sample="";
     private _index=(floor (random 12))+1;
     private _fly=getArray (_cfg >> (format ["bulletFly%1",_index]));
-    if (count _fly==0) then {_fly=getArray (_cfg >> "bulletFly1");};
-    if (count _fly>0 && {(_fly select 0) isEqualType ""}) then {_sample=_fly select 0;};
+    if (_fly isEqualTo []) then {_fly=getArray (_cfg >> "bulletFly1");};
+    if (_fly isNotEqualTo [] && {(_fly select 0) isEqualType ""}) then {_sample=_fly select 0;};
     if (_sample=="") then {
         private _crack=getArray (_cfg >> "supersonicCrackNear");
-        if (count _crack>0 && {(_crack select 0) isEqualType ""}) then {_sample=_crack select 0;};
+        if (_crack isNotEqualTo [] && {(_crack select 0) isEqualType ""}) then {_sample=_crack select 0;};
     };
     if (_sample!="" && {!BRP_whizzWarned}) then {
         BRP_whizzWarned=true;

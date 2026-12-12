@@ -125,11 +125,11 @@ BRP_fnc_buildTraceIndex={
     private _add={
         params ["_from","_until","_a","_b","_arc",["_tracer",[]]];
         if (_until<=_from) exitWith {};
-        private _tail=if (_arc) then {1000} else {180};
+        private _tail=[180, 1000] select (_arc);
         private _first=floor ((_from max _start)/250);
         private _last=floor (((_until+_tail) min (_start+BRP_interval-1))/250);
         private _speed=(_a vectorDistance _b)*1000/(_until-_from);
-        private _fast=if (_arc) then {20} else {600}; private _medium=if (_arc) then {8} else {250};
+        private _fast=[600, 20] select (_arc); private _medium=[250, 8] select (_arc);
         private _color=if (_speed>=_fast) then {[0.2,1,0.3,0.95]} else {if (_speed>=_medium) then {[1,0.83,0.1,0.95]} else {[1,0.22,0.15,0.95]}};
         private _line=[_from,_until,[_a] call BRP_fnc_worldPosition,[_b] call BRP_fnc_worldPosition,_arc,_tail,_color,_tracer];
         for "_slot" from _first to _last do {
@@ -164,7 +164,7 @@ BRP_fnc_prepareChunk={
             private _vehicleRef=_refs param [4,-1];
             if (_vehicleRef>=0) then {_vehicleTracks set [_id,[[[_start,[_vehicleRef] call _payload]],0]];};
         } forEach _baseline;
-        private _stateAndEffects=if (_built) then {_other} else {_events};
+        private _stateAndEffects=[_events, _other] select (_built);
         // Associate sampled phases with their animation/gesture names before rendering.
         {
             private _v=[(_y select 3) select 0] call _payload;
@@ -360,9 +360,9 @@ BRP_fnc_loadTime = {
         private _yieldAt=diag_tickTime+0.003;
         if (!_advance) then {
             // Local data is always available, including when a server is busy or RPCs are disabled.
-            if (_useServer && {count BR102_seekReply==0} && {_target>_start}) then {
+            if (_useServer && {BR102_seekReply isEqualTo []} && {_target>_start}) then {
                 private _deadline=diag_tickTime+0.15;
-                waitUntil {uiSleep 0.01; count BR102_seekReply>0 || {diag_tickTime>=_deadline} || {_generation!=BRP_seekGeneration}};
+                waitUntil {uiSleep 0.01; BR102_seekReply isNotEqualTo [] || {diag_tickTime>=_deadline} || {_generation!=BRP_seekGeneration}};
                 call _checkSeek;
             };
             private _reply=BR102_seekReply;
@@ -418,7 +418,7 @@ BRP_fnc_loadTime = {
         {
             private _old=_oldContext getOrDefault [_x,[]]; private _current=BRP_context get _x;
             private _equipmentChanged=!_advance || {count _old==0} || {((_old select 3) select 1)!=((_current select 3) select 1)};
-            private _visualChanged=_equipmentChanged || {!((_old select 3) isEqualTo (_current select 3))} || {(_old select 5)!=(_current select 5)};
+            private _visualChanged=_equipmentChanged || {((_old select 3) isNotEqualTo (_current select 3))} || {(_old select 5)!=(_current select 5)};
             if (_equipmentChanged) then {[_x] call BRP_fnc_loadout;};
             if (_visualChanged) then {[_x] call BRP_fnc_visual;};
             if (!_advance) then {

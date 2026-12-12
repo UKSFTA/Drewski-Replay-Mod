@@ -6,7 +6,7 @@ BR90_pitchPeak=0;
 BRP_fnc_profilePose={
     params ["_o","_native","_anim","_phase"];
     if (!BRP_playing || {BRP_loading}) exitWith {_o setVariable ["BRP_poseProbe",[]];};
-    private _slot=if (_native) then {1} else {0};
+    private _slot=parseNumber (_native);
     BRP_poseStats set [_slot,(BRP_poseStats select _slot)+1];
     if (!_native) exitWith {_o setVariable ["BRP_poseProbe",[]];};
     private _actual=animationState _o;

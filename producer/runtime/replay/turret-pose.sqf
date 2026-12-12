@@ -7,7 +7,7 @@ BR87_fnc_turretWeapon={
         _vehicle selectWeaponTurret [_recorded,_path]; _selected=_recorded;
     };
     if (_selected=="") then {
-        private _idx=_available findIf {count getArray (configFile >> "CfgWeapons" >> _x >> "magazines")>0};
+        private _idx=_available findIf {(getArray (configFile >> "CfgWeapons" >> _x >> "magazines")) isNotEqualTo []};
         if (_idx>=0) then {_selected=_available select _idx; _vehicle selectWeaponTurret [_selected,_path]};
     };
     _selected
@@ -16,13 +16,13 @@ BR87_shotChunk=-1;
 BR87_shots=createHashMap;
 BR87_fnc_burstDirection={
     params ["_vehicle","_path","_normal"];
-    if !(_path isEqualTo [0]) exitWith {_normal};
+    if (_path isNotEqualTo [0]) exitWith {_normal};
     private _paths=_vehicle getVariable ["BR87_weaponPaths",[]];
     if (isNil {_vehicle getVariable "BR87_weaponPaths"}) then {
-        _paths=(allTurrets [_vehicle,false]) select {count (_vehicle weaponsTurret _x)>0};
+        _paths=(allTurrets [_vehicle,false]) select {(_vehicle weaponsTurret _x) isNotEqualTo []};
         _vehicle setVariable ["BR87_weaponPaths",_paths];
     };
-    if !(_paths isEqualTo [[0]]) exitWith {_normal};
+    if (_paths isNotEqualTo [[0]]) exitWith {_normal};
     if (BR87_shotChunk!=BRP_chunk) then {
         BR87_shotChunk=BRP_chunk;BR87_shots=createHashMap;
         {
@@ -53,7 +53,7 @@ BR87_fnc_legacyTurretDirection={
     params ["_unit","_host","_path","_fallback"];
     if (count _path!=1) exitWith {_fallback};
     private _axes=_unit getVariable ["BR87_axes",[]];
-    if (count _axes==0 || {!((_axes select 0) isEqualTo [_host,_path])}) then {
+    if (count _axes==0 || {((_axes select 0) isNotEqualTo [_host,_path])}) then {
         private _turrets="true" configClasses (configOf _host >> "Turrets");
         if ((_path select 0)>=count _turrets) exitWith {};
         private _cfg=_turrets select (_path select 0);

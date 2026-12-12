@@ -26,16 +26,16 @@ BRP_fnc_soundSample={
         private _shaders=getArray (configFile >> "CfgSoundSets" >> _x >> "soundShaders");
         // Select one close shot sample, not every distance/tail layer.
         private _preferred=_shaders select {toLower _x find "close">=0};
-        if (count _preferred>0) then {_shaders=_preferred;};
+        if (_preferred isNotEqualTo []) then {_shaders=_preferred;};
         {
             private _samples=getArray (configFile >> "CfgSoundShaders" >> _x >> "samples");
-            if (count _samples>0) exitWith {_path=(_samples select 0) param [0,""];};
+            if (_samples isNotEqualTo []) exitWith {_path=(_samples select 0) param [0,""];};
         } forEach _shaders;
         if (_path!="") exitWith {};
     } forEach _sets;
     if (_path=="") then {
         private _begins=getArray (_cfg >> "soundBegin");
-        if (count _begins>0 && {(_begins select 0) isEqualType ""}) then {
+        if (_begins isNotEqualTo [] && {(_begins select 0) isEqualType ""}) then {
             _path=(getArray (_cfg >> (_begins select 0))) param [0,""];
         };
     };
@@ -46,7 +46,7 @@ BRP_fnc_soundSample={
     };
     if (_path=="") then {
         private _hits=getArray (_cfg >> "multiSoundHit");
-        if (count _hits>0 && {(_hits select 0) isEqualType ""}) then {_path=(getArray (_cfg >> (_hits select 0))) param [0,""];};
+        if (_hits isNotEqualTo [] && {(_hits select 0) isEqualType ""}) then {_path=(getArray (_cfg >> (_hits select 0))) param [0,""];};
         if (_path=="") then {_path=(getArray (_cfg >> "soundHit1")) param [0,""];};
     };
     _path=[_path] call BRP_fnc_audioFile;
@@ -121,7 +121,7 @@ BRP_fnc_effectEvent={
             if (_muzzle=="" && {_roundClass!=""}) then {
                 private _options=getArray (_weaponCfg >> "muzzles");
                 {
-                    private _name=if (toLower _x=="this") then {_recorded} else {_x};
+                    private _name=[_x, _recorded] select (toLower _x=="this");
                     private _loaded=(weaponState [_host,_path,_recorded,_name]) param [3,""];
                     if (getText (configFile >> "CfgMagazines" >> _loaded >> "ammo")==_roundClass) exitWith {_muzzle=_name};
                 } forEach _options;
@@ -136,7 +136,7 @@ BRP_fnc_effectEvent={
                     };
                 };
             };
-            if (_muzzle!="" && {!((_state select [0,3]) isEqualTo [_recorded,_muzzle,_r select 8])}) then {
+            if (_muzzle!="" && {((_state select [0,3]) isNotEqualTo [_recorded,_muzzle,_r select 8])}) then {
                 _host selectWeaponTurret [_recorded,_path,_muzzle,_r select 8];
                 _state=weaponState [_host,_path];
             };
@@ -145,7 +145,7 @@ BRP_fnc_effectEvent={
             // Use the recorded muzzle mode for the flash. The Fired handler discards its round.
             if (_mag!="" && {_loaded!=_mag} && {_mag in (_host magazinesTurret _path)}) then {
                 private _loadKey=[_path,_recorded,_mag];
-                if !(_loadKey isEqualTo (_host getVariable ["BR89_loadRequest",[]])) then {
+                if (_loadKey isNotEqualTo (_host getVariable ["BR89_loadRequest",[]])) then {
                     _host loadMagazine [_path,_recorded,_mag]; _host setVariable ["BR89_loadRequest",_loadKey];
                 };
                 _state=weaponState [_host,_path]; _loaded=_state param [3,""];
@@ -200,13 +200,13 @@ BRP_fnc_effectEvent={
             if (!isClass _cfg) then {_cfg=_base};
             private _items=if (_weapon==handgunWeapon _o) then {handgunItems _o} else {primaryWeaponItems _o};
             private _silenced=_r param [11,(_items param [0,""])!=""];
-            private _sound=_cfg >> (if (_silenced) then {"SilencedSound"} else {"StandardSound"});
+            private _sound=_cfg >> (["StandardSound", "SilencedSound"] select (_silenced));
             if (isClass _sound) then {_cfg=_sound;};
         };
     };
     private _sound=[_cfg] call BRP_fnc_soundSample;
     if (_sound!="" && {count BRP_fxSounds<64}) then {
-        private _handle=playSound3D [_sound,objNull,false,_pos,1,1,if (_blast) then {700} else {450},0,true];
+        private _handle=playSound3D [_sound,objNull,false,_pos,1,1,[450, 700] select (_blast),0,true];
         BRP_fxSounds pushBack [_handle,diag_tickTime+8];
     };
 };
@@ -230,11 +230,11 @@ BRP_fnc_queueEffects={
 BRP_fnc_effectFrame={
     // Spawning is capped, not reshaped: the deferred effects start on a later frame.
     private _budget=BRP_fxBudget max 1;
-    while {count BRP_fxQueue>0 && {_budget>0}} do {
+    while {BRP_fxQueue isNotEqualTo [] && {_budget>0}} do {
         [BRP_fxQueue deleteAt 0] call BRP_fnc_effectEvent;
         _budget=_budget-1;
     };
-    if (count BRP_fxQueue>0) then {
+    if (BRP_fxQueue isNotEqualTo []) then {
         BRP_fxDeferred=BRP_fxDeferred+(count BRP_fxQueue);
         if (diag_tickTime>=BRP_fxLogAt) then {
             BRP_fxLogAt=diag_tickTime+5;

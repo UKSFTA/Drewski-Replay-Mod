@@ -12,7 +12,7 @@ BRP_fnc_restoreMagazine={
     // Never overwrite a subsequently equipped magazine or re-add a dropped gun.
     if (_weapon in weapons _o) then {
         private _items=(weaponsItems _o) select {(_x select 0)==_weapon};
-        if (count _items>0 && {count ((_items select 0) param [4,[]])==0}) then {_o addWeaponItem [_weapon,[_mag,_ammo,_muzzle],true];};
+        if (_items isNotEqualTo [] && {((_items select 0) param [4,[]]) isEqualTo []}) then {_o addWeaponItem [_weapon,[_mag,_ammo,_muzzle],true];};
     };
 };
 BRP_fnc_magazinePose={
