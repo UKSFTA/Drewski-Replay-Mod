@@ -5,19 +5,8 @@
             "code": "SPE2",
             "file": "producer/runtime/replay/read117.sqf",
             "line": 5,
-            "reason": "The compiler reports the opening of the enclosing block, not the offending line, so the cause is inside the function. Accepted while it is investigated. This entry is not a permanent acceptance."
-        },
-        {
-            "code": "SPE2",
-            "file": "producer/runtime/replay/warmup.sqf",
-            "line": 119,
-            "reason": "The compiler reports the opening of the enclosing block, not the offending line, so the cause is inside the function. Accepted while it is investigated. This entry is not a permanent acceptance."
-        },
-        {
-            "code": "L-S29",
-            "file": "producer/runtime/initServer.sqf",
-            "line": 74,
-            "reason": "False positive: DRM362_fnc_expandTracks is assigned in producer/runtime/replay/read117.sqf line 44. A cross-file call resolves on this compiler version, so the parse failure in that file is the likely cause. Check this entry again after the parse errors are fixed."
+            "reason": "HEMTT 1.24.0 cannot parse ctrlWebBrowserAction, an Arma 3 2.20 command. The failure is reported at the opening brace of the enclosing block, not at the command, so it looks like a structural fault. The command is required: it is the Inflate primitive that decompresses a replay page.",
+            "note": "Measured in an addon holding one file, HEMTT 1.24.0. 0 errors: [\"x\"] apply {_x}; 0 errors: [\"x\"] apply {throw \"boom\"}; 0 errors: [\"x\"] apply {controlNull ctrlSetText _x}; 1 error (SPE2): private _a=controlNull ctrlWebBrowserAction [\"Inflate\",\"x\"];"
         }
     ]
 }
