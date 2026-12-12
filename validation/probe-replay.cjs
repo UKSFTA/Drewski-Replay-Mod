@@ -35,6 +35,11 @@ const { revision: manifestRevision } = require('../producer/portable/lib/replay-
 const STEAM_APP = '107410';
 const GAME_NAME = 'Arma 3';
 const BINARY = 'arma3_x64.exe';
+// The dedicated server is a separate native install on this host, so a run
+// that does not need a display needs no Proton, no prefix and no lock.
+const SERVER_BINARY = 'arma3server_x64';
+const SERVER_DIR = process.env.BRP_SERVER
+    || '/ext/SteamLibrary/steamapps/common/Arma 3 Server';
 // The client only. A dedicated server does not hold the display, so it is
 // never refused for and never stopped by this run.
 const STEAM_GAME = ['arma3_x64.exe', 'arma3_x64'];
@@ -414,6 +419,22 @@ function judge(record, options) {
         record.end === null ? 'absent' : record.end.replayMs + ' ms, ' + record.end.reason,
         record.end !== null);
 
+    // A play run weighs the recording as a playback proof: the marks advance
+    // in order and the end lands on the duration the manifest states.
+    if (options && options.play) {
+        const ordered = record.steps.every((step, index) => index === 0
+            || step.replayMs >= record.steps[index - 1].replayMs);
+        const stated = Number.isFinite(options.duration) ? options.duration : null;
+        add('playback',
+            'marks in order, and an end at the replay\'s stated duration',
+            (record.steps.length === 0 ? 'no marks' : record.steps.length + ' marks'
+                + (ordered ? ' in order' : ' out of order'))
+                + (record.end === null ? ', no end' : ', end ' + record.end.replayMs + ' ms of '
+                    + (stated === null ? 'an unstated duration' : stated + ' ms')),
+            record.ready !== null && record.steps.length !== 0 && ordered
+                && record.end !== null && stated !== null && record.end.replayMs === stated);
+    }
+
     add('safety',
         'absent',
         record.safety === null ? 'absent' : record.safety.reason + ' at ' + record.safety.replayMs + ' ms',
@@ -670,6 +691,19 @@ function seekOf(text) {
     return value;
 }
 
+// A stated server port. The server also takes the port above it for Steam
+// queries, so a statement outside the range is refused before a launch.
+function portOf(text) {
+    const value = Number(text);
+    if (text === undefined || String(text).trim() === '' || !Number.isInteger(value)) {
+        throw new Absent('--port states a whole number, and `' + text + '` is not');
+    }
+    if (value < 1 || value > 65534) {
+        throw new Absent('--port takes a port from 1 to 65534, and `' + text + '` is outside it');
+    }
+    return value;
+}
+
 // A replay embeds the runtime it was exported with, so an archive can hold code
 // from before a fix. The warm-up pass and the powertrain controller are the files
 // the copy takes from this checkout, because the archived replays here were
@@ -861,8 +895,10 @@ function launch(options) {
 }
 
 // The report roots Proton writes below the prefix, and the profile directory
-// the launch states, because the client takes the newest of either.
+// the launch states, because the client takes the newest of either. A server
+// writes its report where its profile states and nowhere else.
 function reportRoots(options) {
+    if (options.server) return [options.profiles];
     const roots = [options.profiles];
     const users = path.join(PREFIX, 'drive_c', 'users');
     if (fs.existsSync(users)) {
@@ -927,6 +963,320 @@ function stopClient(child) {
     return clientRunning().length === 0;
 }
 
+// --------------------------------------------------------------- the server
+
+// The UDP ports the kernel already holds. Bound sockets are listed in
+// /proc/net, so a free pair is read rather than probed: a synchronous bind is
+// not offered by this Node version.
+function boundPorts() {
+    const ports = new Set();
+    for (const file of ['/proc/net/udp', '/proc/net/udp6']) {
+        let text;
+        try {
+            text = fs.readFileSync(file, 'utf8');
+        } catch {
+            continue;
+        }
+        for (const line of text.split('\n').slice(1)) {
+            const columns = line.trim().split(/\s+/);
+            if (columns.length < 2) continue;
+            const local = columns[1];
+            const at = local.lastIndexOf(':');
+            if (at < 0) continue;
+            ports.add(parseInt(local.slice(at + 1), 16));
+        }
+    }
+    return ports;
+}
+
+// The game takes the stated port and the one above it, so both are weighed. Two
+// servers run at once on two ports, which is why a busy port is skipped rather
+// than refused.
+function freePort() {
+    const busy = boundPorts();
+    for (let port = 2302; port < 2402; port += 1) {
+        if (!busy.has(port) && !busy.has(port + 1)) return port;
+    }
+    throw new Missing('no pair of free UDP ports between 2302 and 2402');
+}
+
+// The first free pair at or above a stated port, so a second run can start
+// beside the first without touching its sockets.
+function nextFreePort(from) {
+    const busy = boundPorts();
+    for (let port = from; port < 2402; port += 1) {
+        if (!busy.has(port) && !busy.has(port + 1)) return port;
+    }
+    throw new Missing('no second pair of free UDP ports above ' + from);
+}
+
+// The server's rotation states the mission it starts. The run writes its own
+// config, so it needs no file from the machine and cannot pick up a mission
+// somebody else staged.
+function serverConfig(name) {
+    // `persistent` is what lets -autoInit start the mission: the server refuses
+    // to auto-initialise a mission it would not remember.
+    return 'hostname = "drewski-probe";\n'
+        + 'password = "";\n'
+        + 'passwordAdmin = "";\n'
+        + 'maxPlayers = 2;\n'
+        + 'persistent = 1;\n'
+        + 'voteThreshold = 0;\n'
+        + 'BattlEye = 0;\n'
+        + 'verifySignatures = 0;\n'
+        + 'kickDuplicate = 0;\n'
+        + 'allowedFilePatching = 0;\n'
+        + 'class Missions\n{\n'
+        + '\tclass Probe\n\t{\n'
+        + '\t\ttemplate = "' + name + '";\n'
+        + '\t\tdifficulty = "Recruit";\n'
+        + '\t};\n'
+        + '};\n';
+}
+
+function serverBasicConfig() {
+    return 'language="English";\n'
+        + 'adapter=-1;\n'
+        + 'class sockets\n{\n\tmaxPacketSize = 1400;\n};\n';
+}
+
+// The server runs from its own install, with its own steamclient, so `HOME`
+// points at an empty folder the run owns: a real home here points at a prefix
+// and at Steam state that the server must not read.
+function launchServer(options) {
+    const command = [
+        path.join(SERVER_DIR, SERVER_BINARY),
+        '-server',
+        '-nosound',
+        '-noPause',
+        '-noSplash',
+        '-config=' + options.config,
+        '-cfg=' + options.basic,
+        '-profiles=' + options.profiles,
+        '-name=' + options.profileName,
+        '-mpmissions=' + options.missions,
+        '-autoInit',
+        '-port=' + options.port
+    ];
+    if (options.mod !== '') command.push('-mod=' + options.mod);
+    // The dedicated server writes its log to the console, not to a report file,
+    // so the run reads the file it redirected the console into.
+    const log = fs.openSync(options.log, 'w');
+    const child = spawn(command[0], command.slice(1), {
+        cwd: SERVER_DIR,
+        env: Object.assign({}, process.env, { HOME: options.home }),
+        stdio: ['ignore', log, log],
+        detached: true
+    });
+    fs.closeSync(log);
+    return child;
+}
+
+// A live server, by the image the kernel states and by the profile folder it
+// holds open. The command line is never read: it would match the reader.
+function serverProcesses(profiles) {
+    const found = [];
+    for (const entry of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(entry)) continue;
+        const pid = Number(entry);
+        if (pid === process.pid) continue;
+        let image;
+        try {
+            image = fs.readlinkSync('/proc/' + pid + '/exe');
+        } catch {
+            continue;
+        }
+        if (path.basename(image) !== SERVER_BINARY) continue;
+        let mine = false;
+        try {
+            for (const fd of fs.readdirSync('/proc/' + pid + '/fd')) {
+                let target;
+                try {
+                    target = fs.readlinkSync('/proc/' + pid + '/fd/' + fd);
+                } catch {
+                    continue;
+                }
+                if (target.startsWith(profiles)) {
+                    mine = true;
+                    break;
+                }
+            }
+        } catch {
+            continue;
+        }
+        if (mine) found.push(pid);
+    }
+    return found;
+}
+
+function stopServer(child, profiles) {    if (child !== null && child.pid !== undefined) {
+        try {
+            process.kill(-child.pid, 'SIGTERM');
+        } catch {
+            // The server is already gone.
+        }
+    }
+    for (let wait = 0; wait < 40; wait += 1) {
+        if (serverProcesses(profiles).length === 0) break;
+        sleep(250);
+    }
+    for (const pid of serverProcesses(profiles)) {
+        try {
+            process.kill(pid, 'SIGKILL');
+        } catch {
+            // The server went between the read and the signal.
+        }
+    }
+    for (let wait = 0; wait < 12; wait += 1) {
+        if (serverProcesses(profiles).length === 0) break;
+        sleep(500);
+    }
+    return serverProcesses(profiles).length === 0;
+}
+
+// ---------------------------------------------------------------- the pair
+
+// The first sample that differs between two runs, or an empty string. Equality
+// is exact: the sampler ticks on the replay clock, so two runs of one replay
+// must state the same tick times and the same values.
+function fidDifference(one, two) {
+    if (one.length !== two.length) {
+        return 'run 1 states ' + one.length + ' samples and run 2 states ' + two.length;
+    }
+    for (let index = 0; index < one.length; index += 1) {
+        const left = JSON.stringify(one[index]);
+        const right = JSON.stringify(two[index]);
+        if (left !== right) return 'sample ' + index + ': ' + left + ' and ' + right;
+    }
+    return '';
+}
+
+function pairRow(difference, count) {
+    const ok = count > 0 && difference === '';
+    return {
+        check: 'pair',
+        expected: 'both runs report the same FID samples, and each states at least one',
+        measured: ok ? count + ' samples, identical' : (count === 0 ? 'no FID samples' : difference),
+        ok,
+    };
+}
+
+// Two servers at once on one replay, then an exact comparison of the samples
+// they state. Each run is the same command a single server run makes, so the
+// rows and the exit codes are the ones a reader already knows.
+function pairRuns(options, input) {
+    const fidelity = require('./fidelity-diff.cjs');
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-pair-'));
+    const first = options.port === 0 ? freePort() : options.port;
+    const second = nextFreePort(first + 2);
+    const runs = [first, second].map((port, index) => ({
+        port,
+        log: path.join(work, 'run-' + (index + 1) + '.log'),
+        child: null,
+        report: null,
+        text: ''
+    }));
+    const cleanup = () => {
+        if (!options.keep) {
+            try {
+                fs.rmSync(work, { recursive: true, force: true });
+            } catch {
+                // A directory the run could not remove is stated by the caller.
+            }
+        }
+    };
+    const argumentsFor = (port) => {
+        const list = [path.join(__dirname, 'probe-replay.cjs'), input, '--server', '--fidelity',
+            '--port', String(port), '--runtime', options.runtime, '--timeout', String(options.timeout), '--keep'];
+        if (options.mod !== '') list.push('--mod', options.mod);
+        if (options.seek !== null) list.push('--seek', String(options.seek));
+        for (const setting of options.settings) list.push('--set', setting.name + '=' + setting.value);
+        return list;
+    };
+
+    try {
+        for (const run of runs) {
+            const log = fs.openSync(run.log, 'w');
+            run.child = spawn(process.execPath, argumentsFor(run.port), {
+                stdio: ['ignore', log, log],
+                detached: false
+            });
+            fs.closeSync(log);
+        }
+        const started = Date.now();
+        const bound = options.timeout * 1000;
+        // A run is finished when its last line is written. The exit code alone
+        // is not enough: a synchronous wait never turns the event loop, so the
+        // exit event can stay unread while the processes are already gone.
+        const finished = (run) => {
+            if (run.child.exitCode !== null) return true;
+            try {
+                return fs.readFileSync(run.log, 'utf8').includes('from launch to exit');
+            } catch {
+                return false;
+            }
+        };
+        while (Date.now() - started < bound && runs.some(run => !finished(run))) sleep(200);
+        // Each run states its own verdict in its log, which is what the reader
+        // sees. The exit code is taken from that line: a synchronous wait never
+        // turns the event loop, so a child's exit code can stay unread.
+        const codes = [];
+        for (const run of runs) {
+            if (!finished(run)) {
+                try {
+                    process.kill(run.child.pid, 'SIGTERM');
+                } catch {
+                    // The child is already gone.
+                }
+            }
+            const log = fs.readFileSync(run.log, 'utf8');
+            const verdict = log.match(/^\s+verdict\s+(pass|fail)$/m);
+            codes.push(verdict === null ? 4 : verdict[1] === 'pass' ? 0 : 4);
+            const found = log.match(/^\s+report\s+(\S+)$/m);
+            if (found !== null) {
+                run.report = found[1];
+                run.text = fs.readFileSync(run.report, 'utf8');
+            }
+        }
+        // A run whose rows failed is still compared: the comparison is what the
+        // command exists for, and its own exit code carries the failures.
+        const failed = runs.findIndex(run => run.report === null);
+        if (failed >= 0) {
+            const run = runs[failed];
+            const tail = fs.existsSync(run.log) ? fs.readFileSync(run.log, 'utf8').trim().split('\n').slice(-6) : [];
+            console.error('probe-replay: run ' + (failed + 1) + ' on port ' + run.port
+                + ' did not produce a verdict (exit ' + codes[failed] + ')');
+            for (const line of tail) console.error('  ' + line);
+            return codes[failed] === 0 ? 4 : codes[failed];
+        }
+
+        const results = runs.map((run, index) => judge(parseReport(run.text), {
+            fallback: options.fallback,
+            seek: options.seek,
+            runtime: 'run ' + (index + 1) + ' (port ' + run.port + ') stated policy ' + options.runtime
+        }));
+        for (const result of results) {
+            console.log('');
+            console.log(table(result));
+        }
+        // parseFidLines returns the samples beside the census and the cut count.
+        const samples = runs.map(run => {
+            const parsed = fidelity.parseFidLines(run.text);
+            return Array.isArray(parsed) ? parsed : parsed.samples;
+        });
+        const difference = fidDifference(samples[0], samples[1]);
+        const row = pairRow(difference, samples[0].length);
+        console.log('');
+        console.log(table({ rows: [row], pass: row.ok, code: row.ok ? 0 : 4 }));
+        console.log('  ports  ' + runs.map(run => run.port).join(' and ')
+            + ', ' + samples[0].length + ' and ' + samples[1].length + ' samples');
+        const ok = row.ok && results.every(result => result.pass);
+        return ok ? 0 : 4;
+    } finally {
+        cleanup();
+    }
+}
+
 function capture(paths, name) {
     if (tool('spectacle').status !== 0) return null;
     const file = path.join(paths, name + '.png');
@@ -941,7 +1291,7 @@ function parseArguments(argv) {
     const options = {
         replay: '', keep: false, capture: false, fallback: 'strict', sound: false,
         timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto',
-        seek: null, fidelity: false
+        seek: null, fidelity: false, server: false, port: 0, pair: false, play: false
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -967,6 +1317,24 @@ function parseArguments(argv) {
             options.stated = true;
         }
         else if (argument === '--mod') options.mod = rest[index += 1] || '';
+        else if (argument === '--server') options.server = true;
+        else if (argument === '--pair') {
+            options.pair = true;
+            options.server = true;
+            options.fidelity = true;
+        } else if (argument === '--play') {
+            options.play = true;
+            options.server = true;
+            options.replay = rest[index += 1] || '';
+            if (options.replay === '') throw new Absent('--play states the replay it plays');
+        } else if (argument.startsWith('--play=')) {
+            options.play = true;
+            options.server = true;
+            options.replay = argument.slice('--play='.length);
+            if (options.replay === '') throw new Absent('--play states the replay it plays');
+        }
+        else if (argument === '--port') options.port = portOf(rest[index += 1]);
+        else if (argument.startsWith('--port=')) options.port = portOf(argument.slice('--port='.length));
         else if (argument.startsWith('--mod=')) options.mod = argument.split('=')[1];
         else if (argument === '--runtime') options.runtime = rest[index += 1] || '';
         else if (argument.startsWith('--runtime=')) options.runtime = argument.split('=')[1];
@@ -983,11 +1351,17 @@ function parseArguments(argv) {
     if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
         throw new Absent('the timeout must be a positive number of seconds');
     }
+    // A capture is a picture of a client window, which a server does not have.
+    if (options.server && options.capture) {
+        throw new Absent('--capture reads a client window, so it cannot be used with --server');
+    }
+    if (!options.server && options.port !== 0) {
+        throw new Absent('--port states the dedicated server port, so it needs --server');
+    }
     return options;
 }
 
-function main(argv) {
-    let options;
+function main(argv) {    let options;
     try {
         options = parseArguments(argv);
     } catch (error) {
@@ -995,7 +1369,7 @@ function main(argv) {
         return 2;
     }
     if (options.replay === '') {
-        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--seek <ms>] [--timeout <s>] [--set NAME=VALUE]...');
+        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--server [--port <n>]] [--keep] [--seek <ms>] [--timeout <s>] [--set NAME=VALUE]...');
         return 2;
     }
     if (options.fidelity && !options.settings.some(setting => setting.name === 'BRP_fidelity')) {
@@ -1009,9 +1383,13 @@ function main(argv) {
 
     // A prerequisite the run cannot supply is named, never assumed.
     try {
-        presence('the client', path.join(GAME_DIR, BINARY));
-        presence('Proton', PROTON);
-        presence('the prefix', PREFIX);
+        if (options.server) {
+            presence('the server', path.join(SERVER_DIR, SERVER_BINARY));
+        } else {
+            presence('the client', path.join(GAME_DIR, BINARY));
+            presence('Proton', PROTON);
+            presence('the prefix', PREFIX);
+        }
     } catch (error) {
         console.error('probe-replay: ' + error.message);
         return 3;
@@ -1056,22 +1434,43 @@ function main(argv) {
         return 2;
     }
 
-    const busy = clientRunning();
-    if (busy.length !== 0) {
-        console.error('probe-replay: a client is already running (' + busy.join(', ')
-            + '), so this run would play into the operator\'s window; stop it and run again');
-        return 3;
+    // Two servers at once, then an exact comparison of what they sampled. It
+    // is its own command because it reads two reports, not one.
+    if (options.pair) {
+        try {
+            return pairRuns(options, input);
+        } catch (error) {
+            console.error('probe-replay: ' + error.message);
+            return error instanceof Missing ? 3 : 4;
+        }
     }
-    if (!steamRunning()) {
-        console.error('probe-replay: Steam is not running, and the client\'s DRM handshake needs it');
-        return 3;
+
+    // A server needs no display, so it neither checks for one nor for Steam:
+    // it runs from its own install with its own steamclient.
+    if (!options.server) {
+        const busy = clientRunning();
+        if (busy.length !== 0) {
+            console.error('probe-replay: a client is already running (' + busy.join(', ')
+                + '), so this run would play into the operator\'s window; stop it and run again');
+            return 3;
+        }
+        if (!steamRunning()) {
+            console.error('probe-replay: Steam is not running, and the client\'s DRM handshake needs it');
+            return 3;
+        }
     }
 
     const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, 'Z');
-    const area = path.join(PREFIX, 'drive_c', 'armaprobe', 'replayprobe-' + run);
     const work = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-probe-'));
+    // A client's mission is staged below the Proton prefix because the client
+    // reads it from there. A server reads the folder it is told, so its mission
+    // stays inside the run's own directory and is removed with it.
+    const area = options.server
+        ? path.join(work, 'staging')
+        : path.join(PREFIX, 'drive_c', 'armaprobe', 'replayprobe-' + run);
     const profiles = path.join(work, 'profiles');
     let child = null;
+    const staged = [];
     let bound = 0;
     const outcome = (code) => {
         if (!options.keep) {
@@ -1081,6 +1480,15 @@ function main(argv) {
                 // A directory the run could not remove is stated below.
             }
             fs.rmSync(work, { recursive: true, force: true });
+        }
+        // The staged mission lives in the server install, so it is removed
+        // whatever the run kept.
+        for (const path of staged) {
+            try {
+                fs.rmSync(path, { recursive: true, force: true });
+            } catch {
+                // A directory the run could not remove is stated by the caller.
+            }
         }
         return code;
     };
@@ -1094,8 +1502,19 @@ function main(argv) {
         // the `.pbo` beside that path, so the copy keeps the terrain suffix and
         // the config states the path without the extension.
         const world = worldOf(input, entries);
-        const name = 'ReplayProbe.' + world;
-        const mission = path.join(area, name + '.pbo');
+        // A server resolves its mission folder against its own install, so the
+        // copy is staged there under a name only this run uses, and removed when
+        // the run ends.
+        // A server resolves its mission folder against its own install, so the
+        // copy is staged in a folder only this run uses and removed when the run
+        // ends. `persistent` in the config is what lets -autoInit start it.
+        const name = (options.server ? 'probe' : 'ReplayProbe') + '.' + world;
+        const missionDir = path.join(SERVER_DIR, 'drprobe-' + run + '-' + process.pid);
+        const mission = options.server
+            ? path.join(missionDir, name + '.pbo')
+            : path.join(area, name + '.pbo');
+        if (options.server) staged.push(missionDir);
+        fs.mkdirSync(path.dirname(mission), { recursive: true });
         const plan = runtimePlan(options.runtime, archiveRevision(entries), checkoutRevision());
         const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'),
             options.settings, plan.ship, options.seek, options.fidelity);
@@ -1103,16 +1522,54 @@ function main(argv) {
         bound = options.stated ? options.timeout : minimum;
 
         const cfg = path.join(area, 'autotest.cpp');
-        fs.writeFileSync(cfg,
-            'class TestMissions\n{\n\tclass ReplayProbe\n\t{\n'
-            + '\t\tmission = "C:\\armaprobe\\' + path.basename(area) + '\\' + name + '";\n'
-            + '\t};\n};\n');
         const mod = resolveMod(work, options.mod);
+        // The server resolves a mod folder against its own install, so a stated
+        // mod outside it is mirrored inside as links to the same files.
+        let modArgument = mod;
+        if (options.server && mod !== '') {
+            const mirror = path.join(SERVER_DIR, 'drprobemod-' + run + '-' + process.pid);
+            const addonsIn = path.join(mod, 'addons');
+            fs.mkdirSync(path.join(mirror, 'addons'), { recursive: true });
+            for (const file of fs.readdirSync(addonsIn)) {
+                if (!/\.(pbo|bisign|bikey)$/i.test(file)) continue;
+                fs.symlinkSync(path.join(addonsIn, file), path.join(mirror, 'addons', file));
+            }
+            modArgument = path.basename(mirror);
+            staged.push(mirror);
+        }
+        const port = options.port === 0 ? freePort() : options.port;
+        const home = path.join(work, 'home');
+        let serverCfg = '';
+        let basicCfg = '';
+        let profileName = '';
+        const serverLog = path.join(work, 'server.log');
+        if (options.server) {
+            fs.mkdirSync(home, { recursive: true });
+            fs.mkdirSync(path.join(profiles, 'probe'), { recursive: true });
+            serverCfg = path.join(work, 'server.cfg');
+            basicCfg = path.join(work, 'basic.cfg');
+            profileName = 'probe';
+            fs.writeFileSync(serverCfg, serverConfig(name));
+            fs.writeFileSync(basicCfg, serverBasicConfig());
+        } else {
+            fs.writeFileSync(cfg,
+                'class TestMissions\n{\n\tclass ReplayProbe\n\t{\n'
+                + '\t\tmission = "C:\\armaprobe\\' + path.basename(area) + '\\' + name + '";\n'
+                + '\t};\n};\n');
+        }
 
         console.log('probe-replay: ' + input);
-        console.log('  client   ' + path.join(GAME_DIR, BINARY));
-        console.log('  proton   ' + PROTON);
-        console.log('  prefix   ' + PREFIX);
+        if (options.server) {
+            console.log('  server   ' + path.join(SERVER_DIR, SERVER_BINARY));
+            console.log('  port     ' + port);
+            console.log('  profiles ' + profiles);
+            console.log('  home     ' + home);
+            console.log('  config   ' + serverCfg);
+        } else {
+            console.log('  client   ' + path.join(GAME_DIR, BINARY));
+            console.log('  proton   ' + PROTON);
+            console.log('  prefix   ' + PREFIX);
+        }
         console.log('  terrain  ' + world + (durationMs === null ? '' : ', ' + Math.round(durationMs / 1000) + ' s of replay'));
         console.log('  start    ' + (options.seek === null
             ? '0 ms (the whole recording)'
@@ -1128,17 +1585,26 @@ function main(argv) {
             console.log('  set      ' + setting.name + ' = ' + setting.value);
         }
         console.log('  runtime  ' + plan.text);
-        console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
+        if (!options.server) {
+            console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
+        }
         console.log('  sound    ' + (options.sound ? 'on' : 'off (-nosound)'));
 
         const since = Date.now() - 2000;
-        child = launch({ world, mod, profiles, cfg });
+        child = options.server
+            ? launchServer({
+                world, mod: modArgument, profiles, missions: path.basename(missionDir),
+                config: serverCfg, basic: basicCfg, profileName, port, home, log: serverLog
+            })
+            : launch({ world, mod, profiles, cfg });
 
         // Follow the report as the client writes it, and stamp each line with
         // the moment this run read it: the clock row weighs that against the
         // replay's own clock.
         const marks = [];
-        let report = null;
+        let report = options.server ? serverLog : null;
+        // A server's console log is its report, so it is read from the start.
+        if (options.server) console.log('  report   ' + report);
         let offset = 0;
         let pending = '';
         const started = Date.now();
@@ -1159,7 +1625,7 @@ function main(argv) {
                     report = written[written.length - 1].file;
                     console.log('  report   ' + report);
                 } else if (child.exitCode !== null) {
-                    console.error('probe-replay: the client exited before it wrote a report');
+                    console.error('probe-replay: the ' + (options.server ? 'server' : 'client') + ' exited before it wrote a report');
                     break;
                 }
                 sleep(100);
@@ -1179,7 +1645,7 @@ function main(argv) {
                 for (const line of lines) {
                     const at = Date.now();
                     if (line.includes('<Autotest result="FAILED">')) {
-                        refused = 'the client refused the mission: ' + report;
+                        refused = 'the ' + (options.server ? 'server' : 'client') + ' refused the mission: ' + report;
                         honourEnd = true;
                         continue;
                     }
@@ -1215,7 +1681,10 @@ function main(argv) {
         }
 
         const record = report === null ? parseLines([]) : parseReport(fs.readFileSync(report, 'utf8'));
-        const result = judge(record, { fallback: options.fallback, runtime: plan.text, seek: options.seek });
+        const result = judge(record, {
+            fallback: options.fallback, runtime: plan.text, seek: options.seek,
+            play: options.play, duration: durationMs
+        });
         let lines = '';
         if (options.fidelity && report !== null) {
             // The diff weighs the report's FID lines against the recording the
@@ -1237,11 +1706,13 @@ function main(argv) {
         }
         if (shots.length !== 0) console.log('  captures ' + shots.join(' '));
 
-        const stopped = stopClient(child);
+        const stopped = options.server ? stopServer(child, profiles) : stopClient(child);
         child = null;
         console.log('  wall     ' + (Date.now() - started) + ' ms from launch to exit'
             + (record.seeked === null ? '' : ' (the window began at ' + Math.round(record.seeked.replayMs) + ' ms)'));
-        if (!stopped) console.error('probe-replay: a client process outlived the run');
+        if (!stopped) {
+            console.error('probe-replay: a ' + (options.server ? 'server' : 'client') + ' process outlived the run');
+        }
         if (refused !== '') {
             console.error('probe-replay: ' + refused);
             return outcome(4);
@@ -1254,7 +1725,17 @@ function main(argv) {
         console.error('probe-replay: ' + error.message);
         return kind;
     } finally {
-        if (child !== null) stopClient(child);
+        if (child !== null) {
+            if (options.server) stopServer(child, profiles);
+            else stopClient(child);
+        }
+        for (const path of staged) {
+            try {
+                fs.rmSync(path, { recursive: true, force: true });
+            } catch {
+                // The outcome already stated the directory.
+            }
+        }
     }
 }
 
@@ -1264,7 +1745,8 @@ if (require.main === module) {
 
 module.exports = {
     parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
-    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, portOf,
+    serverConfig, serverBasicConfig, freePort, nextFreePort, fidDifference, pairRow,
     seekOk, seekMeasured, seekExpected,
     runtimePlan, checkoutRevision, archiveRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT

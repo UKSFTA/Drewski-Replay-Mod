@@ -12,7 +12,8 @@ const { spawnSync } = require('node:child_process');
 const { member, savePbo, openPbo, unpack } = require('../../producer/portable/lib/pbo-runtime.cjs');
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
-    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, clockOf,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, portOf,
+    serverConfig, serverBasicConfig, clockOf,
     runtimePlan, checkoutRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
@@ -554,6 +555,48 @@ function maxGapOf(record) {
     equal(parseArguments(['node', 's', 'r.pbo', '--sound']).sound, true, '--sound is a sound run');
     equal(parseArguments(['node', 's', 'r.pbo', '--sound', '--set', 'BRP_pool=false']).settings,
         [{ name: 'BRP_pool', value: 'false' }], 'a sound run takes a setting beside it');
+}
+
+    // 14. `--server` takes a port, refuses the client-only options, and states
+    // a rotation that starts the mission it staged.
+{
+    const base = parseArguments(['node', 's', 'r.pbo', '--server']);
+    equal(base.server, true, '--server is a server run');
+    equal(base.port, 0, 'a server run takes a free port unless one is stated');
+    equal(parseArguments(['node', 's', 'r.pbo', '--server', '--port', '2310']).port, 2310,
+        '--port states the port');
+    equal(parseArguments(['node', 's', 'r.pbo', '--server', '--port=2400']).port, 2400,
+        '--port= states the port');
+    equal(parseArguments(['node', 's', 'r.pbo']).server, false, 'a plain run is a client run');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--port', '2310']), /--server/,
+        'a port without the server mode is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--server', '--capture']), /--capture/,
+        'a capture without a client window is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--server', '--port', '70000']), /--port/,
+        'a port outside the range is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--server', '--port', 'x']), /--port/,
+        'a port that is not a number is refused');
+
+    const cfg = serverConfig('ReplayProbe.Altis');
+    ok(/template = "ReplayProbe\.Altis";/.test(cfg), 'the rotation names the staged mission');
+    ok(/^BattlEye = 0;$/m.test(cfg), 'the run starts without BattlEye');
+    ok(/^password = "";$/m.test(cfg), 'the run starts without a password');
+}
+
+    // 15. A headless report is weighed by the same rows, and a server that
+    // holds control states so: no row is added, dropped or weakened.
+{
+    const headless = healthy();
+    headless.splice(4, 0, line('DRPROBE|focus|1|1000', 1500));
+    const client = judge(parseLines(healthy()));
+    const server = judge(parseLines(headless));
+    equal(server.rows.map(entry => entry.check), client.rows.map(entry => entry.check),
+        'a headless run states the same rows in the same order');
+    equal(server.pass, true, 'a healthy headless run passes');
+    equal(row(server, 'control').ok, true, 'a headless run holds control');
+    equal(row(server, 'replay end').ok, true, 'the end mark is weighed the same way');
+    equal(row(judge(parseLines(healthy().slice(0, 4))), 'replay end').ok, false,
+        'a report with no end mark still fails, server or client');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });
