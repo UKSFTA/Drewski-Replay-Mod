@@ -76,8 +76,8 @@ function row(result, check) {
     ok(result.pass, 'the healthy record passes');
     equal(result.code, 0, 'a pass returns 0');
     equal(result.rows.map(entry => entry.check),
-        ['replay start', 'seek', 'runtime', 'warm-up', 'marks', 'replay end', 'safety', 'control',
-            'frame gap', 'fallback', 'clock', 'log integrity'],
+        ['replay start', 'seek', 'runtime', 'warm-up', 'marks', 'replay end', 'safety',
+            'backward seek', 'control', 'frame gap', 'fallback', 'clock', 'log integrity'],
         'the table holds every row in order');
     ok(result.rows.every(entry => entry.ok), 'every row of a healthy record is ok');
 }
@@ -554,6 +554,146 @@ function maxGapOf(record) {
     equal(parseArguments(['node', 's', 'r.pbo', '--sound']).sound, true, '--sound is a sound run');
     equal(parseArguments(['node', 's', 'r.pbo', '--sound', '--set', 'BRP_pool=false']).settings,
         [{ name: 'BRP_pool', value: 'false' }], 'a sound run takes a setting beside it');
+}
+
+// 14. A forced display is stated as two variables, and the run judges the hold.
+{
+    const stated = parseArguments(['node', 's', 'r.pbo', '--open-display', '60000']);
+    equal(stated.openDisplay, 60000, '--open-display states the replay time');
+    equal(stated.openFor, 10000, 'the display stays open for ten seconds unless stated');
+    equal(parseArguments(['node', 's', 'r.pbo', '--open-display=60000', '--open-for=20000']).openFor, 20000,
+        '--open-for states its own duration');
+
+    let refused = '';
+    try {
+        parseArguments(['node', 's', 'r.pbo', '--open-for', '10000']);
+    } catch (error) {
+        refused = error.message;
+    }
+    ok(/needs --open-display/.test(refused), '--open-for without --open-display is refused');
+
+    let zero = '';
+    try {
+        parseArguments(['node', 's', 'r.pbo', '--open-display', '0']);
+    } catch (error) {
+        zero = error.message;
+    }
+    ok(/above 0/.test(zero), 'a display opened for no time is refused');
+
+    const forcedRecord = parseLines(healthy().concat([
+        line('DRPROBE|display|0|49', 61900),
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|70012|73000', 73000)
+    ]));
+    ok(forcedRecord.forced !== null && forcedRecord.forced.replayMs === 60000, 'the forced mark parses');
+    equal([forcedRecord.display.missing, forcedRecord.display.idd], [0, 49], 'the display mark parses');
+    ok(forcedRecord.released !== null && forcedRecord.released.replayMs === 70012, 'the release mark parses');
+
+    const good = judge(forcedRecord, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [55000, 75000] }
+    });
+    equal(row(good, 'wedge').ok, true, 'a hold that released and logged passes the row');
+    equal(good.code, 0, 'a passing forced run exits 0');
+
+    const stuck = judge(parseLines(healthy().concat([
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|60000|73000', 73000)
+    ])), {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(stuck, 'wedge').ok, false, 'a clock that never moved fails the row');
+    equal(stuck.code, 6, 'a hold that never released exits 6');
+
+    const silent = judge(forcedRecord, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [], timing: [75000] }
+    });
+    equal(row(silent, 'wedge').ok, false, 'a hold with no line fails the row');
+    equal(silent.code, 7, 'a hold that wrote no line exits 7');
+
+    const noTiming = judge(forcedRecord, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [55000] }
+    });
+    equal(row(noTiming, 'wedge').ok, false, 'a profile that never resumed fails the row');
+    equal(noTiming.code, 8, 'a hold the profile did not survive exits 8');
+
+    const wrong = judge(parseLines(healthy().concat([
+        line('DRPROBE|display|0|46', 61900),
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|70012|73000', 73000)
+    ])), {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(wrong, 'wedge').ok, false, 'a display that is not the interrupt display fails the row');
+    equal(wrong.code, 9, 'a forced display that is not display 49 exits 9');
+
+    const absent = judge(parseLines(healthy()), {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [], timing: [] }
+    });
+    equal(row(absent, 'wedge').ok, false, 'a run with no forced mark fails the row');
+    equal(absent.code, 5, 'a forced display that never opened exits 5');
+}
+
+// 15. A backward jump is a seek, not a stall: the clock moved, so nothing is stuck.
+{
+    const jumped = parseLines(healthy().concat([
+        line('DRPROBE|seek|60000|40000|back', 30000)
+    ]));
+    equal(jumped.jumps.length, 1, 'a backward jump parses');
+    equal([jumped.jumps[0].from, jumped.jumps[0].to], [60000, 40000], 'the jump states both times');
+    equal(jumped.seek, null, 'a backward jump is not read as a stated seek');
+
+    const passed = judge(jumped);
+    equal(row(passed, 'backward seek').ok, true, 'a run with a jump and no stall passes the row');
+    equal(passed.code, 0, 'a backward seek passes');
+
+    const stopped = judge(parseLines(healthy().concat([
+        line('DRPROBE|safety|stall|40000', 31000)
+    ])));
+    equal(row(stopped, 'safety').ok, false, 'a clock that stops fails the safety row');
+    equal(row(stopped, 'backward seek').ok, true, 'a stall with no jump is not excused by the new row');
+    equal(stopped.code, 4, 'a stall without a backward jump still fails');
+
+    const both = judge(parseLines(healthy().concat([
+        line('DRPROBE|seek|60000|40000|back', 30000),
+        line('DRPROBE|safety|stall|40000', 31000)
+    ])));
+    equal(row(both, 'backward seek').ok, false, 'a stall inside the stall window after a jump fails the row');
+    equal(both.code, 4, 'a stall after a jump still fails the run');
+}
+
+// 16. A menu costs one long frame: it is stated, not silently dropped, and a
+// gap outside the window still fails against the same ceiling.
+{
+    const withMarks = (steps) => parseLines(healthy().concat([
+        line('DRPROBE|display|0|49', 61900),
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|69872|73000', 73000)
+    ].concat(steps)));
+
+    const inside = withMarks([line('DRPROBE|step|t60|60000|60|1408', 62200)]);
+    const menu = judge(inside, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(menu, 'frame gap').ok, true, 'a long frame inside the forced window is weighed as menu building');
+    equal(row(menu, 'frame gap').measured, '62 ms', 'the gap row states the worst frame outside the window');
+    ok(/1 frame\(s\) inside the window, max 1408 ms, weighed as menu construction/.test(row(menu, 'wedge').measured),
+        'the wedge row states the excluded frame count and its maximum');
+    equal(row(menu, 'wedge').ok, true, 'the hold still passes with a menu frame inside the window');
+
+    const outside = withMarks([line('DRPROBE|step|t30|30000|60|1408', 31000)]);
+    const slow = judge(outside, {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(slow, 'frame gap').ok, false, 'a long frame outside the window still fails the gap row');
+    equal(row(slow, 'frame gap').measured, '1408 ms', 'the failing gap row states the frame it weighed');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });

@@ -123,12 +123,16 @@ function parseLines(entries) {
         ready: null,
         seek: null,
         seeked: null,
+        forced: null,
+        released: null,
+        display: null,
         steps: [],
         end: null,
         safety: null,
         stopping: null,
         fallbacks: [],
         focus: [],
+        jumps: [],
         state: null,
         warm: null,
         unwarmed: [],
@@ -175,6 +179,16 @@ function parseLines(entries) {
                 mark = { wallMs, durationMs, actors, entities };
                 record.ready = Object.assign({ at }, mark);
             }
+        } else if (kind === 'seek' && fields.length >= 5 && fields[4] === 'back') {
+            // A backward jump the probe observed and weighed as a seek. The
+            // stated seek a run asks for is the same tag with two fields, so the
+            // third field tells them apart.
+            const from = number(fields[2]);
+            const to = number(fields[3]);
+            if (from !== null && to !== null) {
+                mark = { from, to };
+                record.jumps.push(Object.assign({ at }, mark));
+            }
         } else if (kind === 'seek' && fields.length >= 4) {
             const requested = number(fields[2]);
             const generation = number(fields[3]);
@@ -188,6 +202,21 @@ function parseLines(entries) {
             if (replayMs !== null && generation !== null) {
                 mark = { replayMs, generation };
                 record.seeked = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'display' && fields.length >= 4) {
+            const missing = number(fields[2]);
+            const idd = number(fields[3]);
+            if (missing !== null && idd !== null) {
+                mark = { missing, idd };
+                record.display = Object.assign({ at }, mark);
+            }
+        } else if ((kind === 'forced' || kind === 'released') && fields.length >= 4) {
+            const replayMs = number(fields[2]);
+            const wallMs = number(fields[3]);
+            if (replayMs !== null && wallMs !== null) {
+                mark = { replayMs, wallMs };
+                if (kind === 'forced') record.forced = Object.assign({ at }, mark);
+                else record.released = Object.assign({ at }, mark);
             }
         } else if (kind === 'step' && fields.length >= 6) {
             const replayMs = number(fields[3]);
@@ -252,6 +281,21 @@ function parseText(text, at) {
     return parseLines(text.split(/\r?\n/).map(line => ({ text: line, at: stamp })));
 }
 
+// The lines a forced display leaves, read from the report as the runtime wrote
+// them. `playback held` is not a DRPROBE mark: it is the runtime's own line, and
+// its seconds and the condition it names are what the wedge row weighs.
+function wedgeFacts(text) {
+    const held = [];
+    const timing = [];
+    for (const line of String(text).split(/\r?\n/)) {
+        const h = line.match(/playback held (\d+) s by the ([^,"]+), resumed/);
+        if (h !== null) held.push({ seconds: Number(h[1]), by: h[2] });
+        const t = line.match(/Drewski Replay Mod timing t=(\d+)/);
+        if (t !== null) timing.push(Number(t[1]));
+    }
+    return { held, timing };
+}
+
 // One pass over a whole report. The report numbers each line with its own
 // clock, so the wall time of a mark comes from the log rather than from the
 // moment a reader saw it. A clock that runs past midnight rolls over once.
@@ -289,6 +333,29 @@ function maxGap(record) {
     const steps = steady(record);
     if (steps.length === 0) return null;
     return steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
+}
+
+// A run that forced a display states its frame gaps in two parts. The frames
+// inside the forced window are Arma building its own menu, which a player pays
+// too when they open the pause menu, so they are weighed as menu construction
+// and not as playback. They are still counted and their worst is still stated:
+// a cost the operator can feel must not vanish from the row. A frame outside the
+// window is weighed against the same ceiling as before.
+function gapSplit(record) {
+    const forced = record.forced;
+    const released = record.released;
+    const inside = { count: 0, max: 0 };
+    let outside = null;
+    for (const step of steady(record)) {
+        if (forced !== null && released !== null
+            && step.replayMs >= forced.replayMs && step.replayMs <= released.replayMs) {
+            inside.count += 1;
+            inside.max = Math.max(inside.max, step.gapMs);
+            continue;
+        }
+        outside = outside === null ? step.gapMs : Math.max(outside, step.gapMs);
+    }
+    return { outside, inside };
 }
 
 // The replay clock against the wall time it was read at, from the 1 s mark of
@@ -419,6 +486,22 @@ function judge(record, options) {
         record.safety === null ? 'absent' : record.safety.reason + ' at ' + record.safety.replayMs + ' ms',
         record.safety === null);
 
+    // A backward jump is a seek. The probe weighs it as one and never reports it
+    // as a stall, so a stall that follows a jump inside the stall window is the
+    // fault this rule exists to keep out: the clock moved, so nothing was stuck.
+    const limit = record.limit === null ? 15 : record.limit.stall;
+    const afterJump = record.jumps.filter(jump => record.safety !== null
+        && record.safety.reason === 'stall'
+        && record.safety.replayMs >= jump.to
+        && record.safety.replayMs - jump.to <= (limit + 1) * 1000);
+    add('backward seek',
+        'a jump back is a seek, and no stall follows one',
+        record.jumps.length === 0
+            ? 'no backward jump'
+            : record.jumps.length + ' jump(s), ' + afterJump.length + ' followed by a stall'
+                + (afterJump.length === 0 ? '' : ' at ' + afterJump[0].to + ' -> ' + record.safety.replayMs),
+        afterJump.length === 0);
+
     const control = record.safety !== null && record.safety.reason === 'control';
     const lost = record.focus.filter(mark => mark.focused === 0).length;
     add('control',
@@ -431,11 +514,14 @@ function judge(record, options) {
                 : lost + ' focus loss(es), regained, so the frozen time was not weighed',
         !control);
 
-    const gap = maxGap(record);
+    const split = gapSplit(record);
+    const forcedHeld = record.forced !== null && record.released !== null;
+    const gap = forcedHeld ? split.outside : maxGap(record);
     add('frame gap',
-        'at most ' + ceiling + ' ms after the first second',
-        gap === null ? 'no mark' : gap + ' ms',
-        gap !== null && gap <= ceiling);
+        'at most ' + ceiling + ' ms after the first second'
+            + (forcedHeld ? ', outside the forced window' : ''),
+        forcedHeld && gap === null ? 'no frame outside the forced window' : gap === null ? 'no mark' : gap + ' ms',
+        forcedHeld ? (gap === null || gap <= ceiling) : (gap !== null && gap <= ceiling));
 
     const allow = options !== undefined && options.fallback === 'allow';
     const missing = fallbackClasses(record);
@@ -464,8 +550,43 @@ function judge(record, options) {
         String(record.cut.length),
         record.cut.length === 0);
 
+    // A forced display turns the hold into a designed event, so the run judges
+    // it. The replay clock is read at the moment the display opened and at the
+    // moment the probe released it: a clock that moved while the display was
+    // still open can only have resumed through the runtime's own bound, and the
+    // line the runtime writes is what proves it came from there. A clock that
+    // did not move is the hold that never releases, which is the fault.
+    let wedgeCode = 0;
+    if (options !== undefined && options.openDisplay !== null && options.openDisplay !== undefined) {
+        const facts = options.wedge || { held: [], timing: [] };
+        const forced = record.forced;
+        const released = record.released;
+        const held = facts.held.filter(line => line.by === 'interrupt display');
+        const moved = forced !== null && released !== null ? released.replayMs - forced.replayMs : null;
+        const resumed = forced === null ? 0 : facts.timing.filter(ms => ms > forced.replayMs).length;
+        const failures = [];
+        const wrongDisplay = record.display === null || record.display.missing !== 0 || record.display.idd !== 49;
+        if (forced === null || released === null) failures.push(5);
+        if (wrongDisplay) failures.push(9);
+        if (moved !== null && moved <= 0) failures.push(6);
+        if (held.length !== 1) failures.push(7);
+        if (forced !== null && resumed === 0) failures.push(8);
+        wedgeCode = failures.length === 0 ? 0 : Math.min(...failures);
+        add('wedge',
+            'the clock moves again with one held line naming the interrupt display',
+            forced === null
+                ? 'no DRPROBE|forced and released pair'
+                : 'forced ' + forced.replayMs + ' ms, released '
+                    + (released === null ? 'absent' : released.replayMs + ' ms, the clock moved ' + moved + ' ms')
+                    + ', ' + held.length + ' held line(s), ' + resumed + ' timing line(s) after it'
+                    + (record.display === null ? ', no display mark' : ', display idd ' + record.display.idd)
+                    + ', ' + split.inside.count + ' frame(s) inside the window'
+                    + (split.inside.count === 0 ? '' : ', max ' + split.inside.max + ' ms, weighed as menu construction, not playback'),
+            wedgeCode === 0);
+    }
+
     const pass = rows.every(row => row.ok);
-    return { rows, pass, code: pass ? 0 : 4 };
+    return { rows, pass, code: pass ? 0 : (wedgeCode === 0 ? 4 : wedgeCode) };
 }
 
 // The least a run can take: the window under test at its own rate, the time the
@@ -655,6 +776,20 @@ function settingOf(pair) {
     return { name, value };
 }
 
+
+// A stated duration: a whole number of milliseconds greater than zero. The
+// forced display states a replay time and how long it stays open, and zero
+// would open a display and close it in the same frame.
+function millisecondsOf(text, option) {
+    const value = Number(text);
+    if (text === undefined || String(text).trim() === '' || !Number.isFinite(value)) {
+        throw new Absent(option + ' states milliseconds, and `' + text + '` is not a number');
+    }
+    if (!Number.isInteger(value) || value <= 0) {
+        throw new Absent(option + ' states a whole number of milliseconds above 0, and `' + text + '` is not');
+    }
+    return value;
+}
 
 // A stated seek: a whole number of milliseconds into the replay. A negative
 // timecode is refused because it asks for a window before the recording, and a
@@ -941,7 +1076,7 @@ function parseArguments(argv) {
     const options = {
         replay: '', keep: false, capture: false, fallback: 'strict', sound: false,
         timeout: DEFAULT_TIMEOUT, stated: false, mod: '', settings: [], runtime: 'auto',
-        seek: null, fidelity: false
+        seek: null, fidelity: false, openDisplay: null, openFor: 10000, openForStated: false
     };
     const rest = argv.slice(2);
     for (let index = 0; index < rest.length; index += 1) {
@@ -959,6 +1094,18 @@ function parseArguments(argv) {
         // The fidelity gate is off in every other run: a normal replay carries no
         // FID line at all, and the sampler file is not compiled.
         else if (argument === '--fidelity') options.fidelity = true;
+        // The forced display is off unless a replay time is stated. It is the
+        // only route: a statement carried through `--set` is rejected by the
+        // engine, and `--open-for` states how long the display stays open.
+        else if (argument === '--open-display') options.openDisplay = millisecondsOf(rest[index += 1], '--open-display');
+        else if (argument.startsWith('--open-display=')) options.openDisplay = millisecondsOf(argument.slice('--open-display='.length), '--open-display');
+        else if (argument === '--open-for') {
+            options.openFor = millisecondsOf(rest[index += 1], '--open-for');
+            options.openForStated = true;
+        } else if (argument.startsWith('--open-for=')) {
+            options.openFor = millisecondsOf(argument.slice('--open-for='.length), '--open-for');
+            options.openForStated = true;
+        }
         else if (argument === '--timeout') {
             options.timeout = Number(rest[index += 1]);
             options.stated = true;
@@ -983,6 +1130,9 @@ function parseArguments(argv) {
     if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
         throw new Absent('the timeout must be a positive number of seconds');
     }
+    if (options.openForStated && options.openDisplay === null) {
+        throw new Absent('--open-for states how long a forced display stays open, so it needs --open-display');
+    }
     return options;
 }
 
@@ -1000,6 +1150,12 @@ function main(argv) {
     }
     if (options.fidelity && !options.settings.some(setting => setting.name === 'BRP_fidelity')) {
         options.settings.push({ name: 'BRP_fidelity', value: 'true' });
+    }
+    // The forced display is stated the same way a gate is: two mission variables
+    // that the probe reads, so the run needs no statement in init.sqf.
+    if (options.openDisplay !== null) {
+        options.settings.push({ name: 'BRP_probeOpenAt', value: String(options.openDisplay) });
+        options.settings.push({ name: 'BRP_probeOpenFor', value: String(options.openFor) });
     }
     const input = path.resolve(options.replay);
     if (!fs.existsSync(input)) {
@@ -1214,8 +1370,13 @@ function main(argv) {
             sleep(50);
         }
 
-        const record = report === null ? parseLines([]) : parseReport(fs.readFileSync(report, 'utf8'));
-        const result = judge(record, { fallback: options.fallback, runtime: plan.text, seek: options.seek });
+        const reportText = report === null ? '' : fs.readFileSync(report, 'utf8');
+        const record = report === null ? parseLines([]) : parseReport(reportText);
+        const result = judge(record, {
+            fallback: options.fallback, runtime: plan.text, seek: options.seek,
+            openDisplay: options.openDisplay, openFor: options.openFor,
+            wedge: report === null ? null : wedgeFacts(reportText)
+        });
         let lines = '';
         if (options.fidelity && report !== null) {
             // The diff weighs the report's FID lines against the recording the
@@ -1263,8 +1424,9 @@ if (require.main === module) {
 }
 
 module.exports = {
-    parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, fallbackClasses,
-    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf,
+    parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, gapSplit, fallbackClasses,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, millisecondsOf,
+    wedgeFacts,
     seekOk, seekMeasured, seekExpected,
     runtimePlan, checkoutRevision, archiveRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT

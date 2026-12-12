@@ -47,6 +47,16 @@ BRP_probeLoadLimit=240;
 BRP_probeStall=15;
 BRP_probeSlack=120;
 BRP_probeSeekLimit=45;
+// A forced display. The harness states a replay time and how long the display
+// stays open; the probe opens the interrupt display there and closes it itself.
+// This is the only route that compiles: a statement smuggled through `--set`
+// carries `NAME = VALUE;` and the engine rejects it at init.sqf.
+BRP_probeOpenAt=missionNamespace getVariable ["BRP_probeOpenAt",-1];
+BRP_probeOpenFor=missionNamespace getVariable ["BRP_probeOpenFor",10000];
+BRP_probeOpened=false;
+BRP_probeReleased=false;
+BRP_probeOpenedAt=0;
+BRP_probeHeld=0;
 // A client that stays without focus ends the run as a control failure: the
 // runtime holds its clock while the client has no focus, so the harness must
 // not read that as a replay that cannot move.
@@ -175,6 +185,30 @@ BRP_fnc_probeFrame={
         };
         // The window is weighed from the timecode it started at. Its first
         // frame is still the seek's frame, so that one is not weighed either.
+        // A forced display, so a run can meet the hold by design instead of by
+        // accident. It is off unless the harness states a replay time. The
+        // release mark is written before the display closes, so the clock it
+        // states shows whether playback resumed while the display was still up.
+        if (BRP_probeOpenAt>=0 && {!BRP_probeOpened} && {BRP_time>=BRP_probeOpenAt}) then {
+            BRP_probeOpened=true;
+            BRP_probeOpenedAt=BRP_time;
+            BRP_probeHeld=diag_tickTime;
+            // `createDialog` is the unary call that makes the display from its
+            // config, so its id is the one in the config: RscDisplayInterrupt is
+            // 49, which is the condition the runtime's hold tests. `createDisplay`
+            // is binary and makes a child with a new id, so it leaves 49 null.
+            createDialog "RscDisplayInterrupt";
+            private _probeId=findDisplay 49;
+            private _probeNull=if (isNull _probeId) then {1} else {0};
+            private _probeIdd=if (_probeNull==0) then {ctrlIDD _probeId} else {-1};
+            diag_log format ["DRPROBE|display|%1|%2",_probeNull,_probeIdd];
+            diag_log format ["DRPROBE|forced|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
+        };
+        if (BRP_probeOpened && {!BRP_probeReleased} && {(diag_tickTime-BRP_probeHeld)*1000>=BRP_probeOpenFor}) then {
+            BRP_probeReleased=true;
+            diag_log format ["DRPROBE|released|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
+            if (!isNull findDisplay 49) then {(findDisplay 49) closeDisplay 0;};
+        };
         if (BRP_probeSeekLanded && {!_fresh}) then {
             if (_now-BRP_probeReadyAt>BRP_probeSlack+((BRP_duration-BRP_probeOffset)/1000)) exitWith {["run"] call BRP_fnc_probeSafety;};
             if (_focused != BRP_probeFocused) then {
@@ -183,6 +217,16 @@ BRP_fnc_probeFrame={
                 diag_log format ["DRPROBE|focus|%1|%2",[0,1] select BRP_probeFocused,round BRP_time];
             };
             if (BRP_playing && {_focused}) then {BRP_probeGapMax=BRP_probeGapMax max _gap;};
+            // A backward jump is a seek, not a stall: the clock moved, so
+            // nothing is stuck, and a person may jump back at any time. The
+            // baseline moves to the new time and the deadline to now, and the
+            // jump is logged once so the report shows why the run did not stall.
+            // A clock that stops without a jump still runs into the stall below.
+            if (BRP_time<BRP_probeProgressTime) then {
+                diag_log format ["DRPROBE|seek|%1|%2|back",round BRP_probeProgressTime,round BRP_time];
+                BRP_probeProgressTime=BRP_time;
+                BRP_probeProgressAt=_now;
+            };
             if (BRP_time>BRP_probeProgressTime+500) then {BRP_probeProgressAt=_now;BRP_probeProgressTime=BRP_time;};
             // A client without focus holds the runtime's clock, so that time is not
             // a stall and is not weighed. Time held without focus is a control
