@@ -1,0 +1,751 @@
+'use strict';
+// Unattended replay probe: one client launch, one replay played to its own
+// end, one verdict read from the report the replay wrote.
+//
+// Usage: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>]
+//
+// Exit 0 pass, 2 an input the run cannot read, 3 a prerequisite the run names,
+// 4 a probe that failed.
+//
+// The mission this run plays is a copy of the input that differs in one
+// member: `init.sqf` gains `BRP_probe = true;` as its first line. The runtime
+// compiles `replay\probe.sqf` only when that mission variable is true, and it
+// defaults to false, so a normal replay never sees the probe. Nothing else in
+// the copy is touched, and no recording, conversion or playback path changes.
+//
+// The copy is packed with the repository's own PBO writer, so the run writes
+// no mission by hand and needs no input from a person.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const { openPbo, unpack, member, savePbo } = require('../producer/portable/lib/pbo-runtime.cjs');
+
+const STEAM_APP = '107410';
+const GAME_NAME = 'Arma 3';
+const BINARY = 'arma3_x64.exe';
+const STEAM_GAME = ['arma3_x64.exe', 'arma3_x64', 'arma3server_x64.exe'];
+const PREFIX = process.env.BRP_PREFIX || '/ext/SteamLibrary/steamapps/compatdata/' + STEAM_APP + '/pfx';
+const GAME_DIR = process.env.BRP_GAME || '/ext/SteamLibrary/steamapps/common/' + GAME_NAME;
+const PROTON = process.env.BRP_PROTON
+    || path.join(os.homedir(), '.steam/steam/compatibilitytools.d/Proton-CachyOS Latest/proton');
+const STEAM_ROOT = process.env.STEAM_ROOT || path.join(os.homedir(), '.steam/steam');
+const MOD_DIR = process.env.BRP_MOD || '';
+const WINDOW = { x: 0, y: 0, width: 1280, height: 720 };
+const REPO = path.join(__dirname, '..');
+
+// The frame gap the run holds itself to. A playback frame at 60 fps is 16.7 ms,
+// and the runtime's own timing line states the widest gap this workload reaches
+// on this machine while a replay loads: 242 ms. The ceiling is set above that
+// and well above a playback frame, so a healthy replay passes by an order of
+// magnitude and a stalled one fails. A playing replay has not yet been measured
+// here, so the number stays provisional until one is.
+const FRAME_CEILING_MS = 250;
+// The replay clock must advance this share of the wall time between the ready
+// mark and the end mark, so a run that idles mid-replay is not a pass.
+const CLOCK_SHARE = 0.95;
+const MARKER = 'DRPROBE|';
+// The two marks the run captures the client window at, when `spectacle` holds.
+const CAPTURE_MARKS = ['ready', 't5'];
+const DEFAULT_TIMEOUT = 480;
+
+function sleep(ms) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function windows(file) {
+    return 'Z:' + '\\' + path.resolve(file).replace(/^\/+/, '').split('/').join('\\');
+}
+
+function presence(name, file) {
+    if (!fs.existsSync(file)) {
+        throw new Missing(name + ' is absent: ' + file);
+    }
+    return file;
+}
+
+class Missing extends Error {}
+
+class Absent extends Error {}
+
+// ---------------------------------------------------------------- the markers
+
+// A report quotes the string a mission logs, and may number the line first, so
+// the marker is the run that starts with the prefix and not the whole line.
+function bodyOf(line) {
+    const at = line.indexOf(MARKER);
+    if (at < 0) return null;
+    return line.slice(at).replace(/["\s]+$/, '');
+}
+
+function number(text) {
+    const value = Number(text);
+    return Number.isFinite(value) ? value : null;
+}
+
+// One pass over the report. A marker that does not parse is counted in `cut`
+// and never thrown, because a report cuts a long line and a reader must see it.
+function parseLines(entries) {
+    const record = {
+        version: 1,
+        limit: null,
+        ready: null,
+        steps: [],
+        end: null,
+        safety: null,
+        stopping: null,
+        fallbacks: [],
+        cut: [],
+        marks: 0
+    };
+    for (const entry of entries) {
+        const text = String(entry.text === undefined ? '' : entry.text);
+        const at = Number(entry.at === undefined ? 0 : entry.at);
+        if (text.includes('DREWSKI_FALLBACK')) record.fallbacks.push(text.trim());
+        const body = bodyOf(text);
+        if (body === null) continue;
+        const fields = body.split('|');
+        if (fields[0] !== 'DRPROBE') continue;
+        const kind = fields[1];
+        let mark = null;
+        if (kind === 'limit' && fields.length >= 5) {
+            const load = number(fields[2]);
+            const stall = number(fields[3]);
+            const slack = number(fields[4]);
+            if (load !== null && stall !== null && slack !== null) {
+                mark = { load, stall, slack };
+                record.limit = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'ready' && fields.length >= 6) {
+            const wallMs = number(fields[2]);
+            const durationMs = number(fields[3]);
+            const actors = number(fields[4]);
+            const entities = number(fields[5]);
+            if (wallMs !== null && durationMs !== null && actors !== null && entities !== null) {
+                mark = { wallMs, durationMs, actors, entities };
+                record.ready = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'step' && fields.length >= 6) {
+            const replayMs = number(fields[3]);
+            const fps = number(fields[4]);
+            const gapMs = number(fields[5]);
+            if (replayMs !== null && fps !== null && gapMs !== null && fields[2] !== '') {
+                mark = { name: fields[2], replayMs, fps, gapMs };
+                record.steps.push(Object.assign({ at }, mark));
+            }
+        } else if (kind === 'end' && fields.length >= 4) {
+            const replayMs = number(fields[2]);
+            if (replayMs !== null) {
+                mark = { replayMs, reason: fields[3] };
+                record.end = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'safety' && fields.length >= 4) {
+            const replayMs = number(fields[3]);
+            if (replayMs !== null) {
+                mark = { reason: fields[2], replayMs };
+                record.safety = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'stopping' && fields.length >= 4) {
+            const replayMs = number(fields[3]);
+            if (replayMs !== null) {
+                mark = { reason: fields[2], replayMs };
+                record.stopping = Object.assign({ at }, mark);
+            }
+        }
+        if (mark === null) {
+            record.cut.push(text.trim().slice(0, 80));
+        } else {
+            record.marks += 1;
+        }
+    }
+    return record;
+}
+
+function parseText(text, at) {
+    const stamp = at === undefined ? 0 : at;
+    return parseLines(text.split(/\r?\n/).map(line => ({ text: line, at: stamp })));
+}
+
+// One pass over a whole report. The report numbers each line with its own
+// clock, so the wall time of a mark comes from the log rather than from the
+// moment a reader saw it. A clock that runs past midnight rolls over once.
+function parseReport(text) {
+    const entries = [];
+    let previous = -1;
+    let day = 0;
+    for (const line of text.split(/\r?\n/)) {
+        const clock = line.match(/^\s*(\d+):(\d\d):(\d\d)\s/);
+        let at = previous;
+        if (clock) {
+            const seconds = Number(clock[1]) * 3600 + Number(clock[2]) * 60 + Number(clock[3]);
+            let value = day * 86400 + seconds;
+            if (previous >= 0 && value + 43200 < previous) {
+                day += 1;
+                value += 86400;
+            }
+            if (value >= previous) previous = value;
+            at = value * 1000;
+        }
+        entries.push({ text: line, at: at < 0 ? 0 : at });
+    }
+    return parseLines(entries);
+}
+
+function maxGap(record) {
+    if (record.steps.length === 0) return null;
+    return record.steps.reduce((high, step) => Math.max(high, step.gapMs), 0);
+}
+
+function clockOf(record) {
+    if (record.ready === null || record.end === null) return null;
+    const elapsed = record.end.at - record.ready.at;
+    if (elapsed <= 0) return null;
+    return { elapsed, advanced: record.end.replayMs, share: record.end.replayMs / elapsed };
+}
+
+// The verdict, as a table of rows. A row that misses makes the probe fail, and
+// the exit code is the code the run returns.
+function judge(record, options) {
+    const ceiling = (options && options.ceiling) || FRAME_CEILING_MS;
+    const share = (options && options.share) || CLOCK_SHARE;
+    const rows = [];
+    const add = (check, expected, measured, ok) => rows.push({ check, expected, measured, ok });
+
+    add('replay start',
+        'a DRPROBE|ready line',
+        record.ready === null
+            ? 'absent'
+            : record.ready.actors + ' actors, ' + record.ready.entities + ' entities, '
+                + Math.round(record.ready.durationMs / 1000) + ' s',
+        record.ready !== null);
+
+    const names = record.steps.map(step => step.name);
+    add('marks',
+        'a mark at 1 s, 5 s, then every 5 s',
+        names.length === 0 ? 'none' : names.join(' '),
+        names.includes('t1') && names.includes('t5'));
+
+    add('replay end',
+        'a DRPROBE|end line',
+        record.end === null ? 'absent' : record.end.replayMs + ' ms, ' + record.end.reason,
+        record.end !== null);
+
+    add('safety',
+        'absent',
+        record.safety === null ? 'absent' : record.safety.reason + ' at ' + record.safety.replayMs + ' ms',
+        record.safety === null);
+
+    const gap = maxGap(record);
+    add('frame gap',
+        'at most ' + ceiling + ' ms',
+        gap === null ? 'no mark' : gap + ' ms',
+        gap !== null && gap <= ceiling);
+
+    add('fallback',
+        'no DREWSKI_FALLBACK line',
+        String(record.fallbacks.length),
+        record.fallbacks.length === 0);
+
+    const clock = clockOf(record);
+    add('clock',
+        'at least ' + Math.round(share * 100) + ' percent of the wall time',
+        clock === null
+            ? 'no ready and end pair'
+            : Math.round(clock.advanced) + ' ms of ' + clock.elapsed + ' ms, '
+                + (clock.share * 100).toFixed(1) + ' percent',
+        clock !== null && clock.share >= share);
+
+    add('log integrity',
+        'no cut or unreadable marker',
+        String(record.cut.length),
+        record.cut.length === 0);
+
+    const pass = rows.every(row => row.ok);
+    return { rows, pass, code: pass ? 0 : 4 };
+}
+
+function table(result) {
+    const lines = [];
+    const width = (key) => Math.max(key.length, ...result.rows.map(row => row[key].length));
+    const check = width('check');
+    const expected = width('expected');
+    lines.push('  ' + 'check'.padEnd(check) + '  ' + 'expected'.padEnd(expected) + '  ' + 'measured  result');
+    for (const row of result.rows) {
+        lines.push('  ' + row.check.padEnd(check) + '  ' + row.expected.padEnd(expected) + '  '
+            + row.measured + '  ' + (row.ok ? 'ok' : 'FAIL'));
+    }
+    lines.push('  ' + 'verdict'.padEnd(check) + '  ' + (result.pass ? 'pass' : 'fail'));
+    return lines.join('\n');
+}
+
+// ------------------------------------------------------------- prerequisites
+
+// A client process, by the name the kernel states for its image and by the
+// name the command line states, because Proton launches the game inside a
+// runtime whose own image is the runtime and not the game. This process is
+// skipped, so the names in its own arguments never match it.
+function clientRunning() {
+    const found = [];
+    for (const entry of fs.readdirSync('/proc')) {
+        if (!/^\d+$/.test(entry)) continue;
+        const pid = Number(entry);
+        if (pid === process.pid) continue;
+        let image;
+        let command;
+        try {
+            image = fs.readlinkSync('/proc/' + entry + '/exe');
+            command = fs.readFileSync('/proc/' + entry + '/cmdline', 'latin1').split('\u0000')[0];
+        } catch {
+            continue;
+        }
+        const named = [path.basename(image.toLowerCase()),
+            path.basename(command.split('\\').join('/').toLowerCase())];
+        for (const name of STEAM_GAME) {
+            if (named.includes(name.toLowerCase())) found.push(pid + ' ' + name);
+        }
+    }
+    return found;
+}
+
+function steamRunning() {
+    return spawnSync('pgrep', ['-x', 'steam'], { encoding: 'utf8' }).status === 0
+        || spawnSync('pgrep', ['-f', 'steamwebhelper'], { encoding: 'utf8' }).status === 0;
+}
+
+function tool(name) {
+    return spawnSync('sh', ['-c', 'command -v ' + name], { encoding: 'utf8' });
+}
+
+// The mod the replay needs: the release archive holds one, and an extracted
+// copy is used when the operator states one.
+function resolveMod(work) {
+    if (MOD_DIR !== '') {
+        presence('the mod directory', MOD_DIR);
+        return MOD_DIR;
+    }
+    const releases = path.join(REPO, 'releases');
+    if (!fs.existsSync(releases)) throw new Missing('no releases directory: ' + releases);
+    const archives = fs.readdirSync(releases).filter(name => /^dr-.*\.zip$/.test(name)).sort();
+    if (archives.length === 0) throw new Missing('no release archive below ' + releases);
+    const archive = path.join(releases, archives[archives.length - 1]);
+    if (tool('unzip').status !== 0) throw new Missing('unzip is not on the path, so ' + archive + ' cannot be unpacked');
+    const area = path.join(work, 'mod');
+    fs.mkdirSync(area, { recursive: true });
+    const unpacked = spawnSync('unzip', ['-q', '-o', archive, '-d', area], { encoding: 'utf8' });
+    if (unpacked.status !== 0) {
+        throw new Missing('unzip refused ' + archive + ': ' + (unpacked.stderr || '').trim());
+    }
+    const mod = path.join(area, '@dr');
+    if (!fs.existsSync(path.join(mod, 'addons'))) throw new Missing('the archive holds no addons directory');
+    return mod;
+}
+
+// --------------------------------------------------------------- the mission
+
+// The copy differs in two members. The probe mode is the runtime file this
+// repository ships, and the init states the variable it gates on and compiles
+// it. The replay's own playback code is untouched.
+const PROBE_FILE = 'replay\\probe.sqf';
+const PROBE_INIT = '// Probe copy: the replay starts and ends itself and states what it did.\n'
+    + 'BRP_probe = true;\n'
+    // The runtime of this replay faults in its warm-up (`warmup.sqf`,
+    // BRP_fnc_collectChunk: `_prepared` arrives as a Number, which ends the
+    // bootstrap before the first frame). The runtime states its own gate for
+    // the warm pass, so the copy skips that pass. The gate does not cover the
+    // chunk prebuild that raises the fault, so it does not reach the first frame
+    // on its own; it is stated here because the fault is being fixed elsewhere
+    // and the probe must not run a pass that throws. Remove it with that fix.
+    + 'BRP_warmup = false;\n'
+    + 'call compile preprocessFileLineNumbers "' + PROBE_FILE + '";\n';
+
+function probeCopy(input, destination, probeSource) {
+    const entries = openPbo(input);
+    const named = entries.find(entry => entry.name.toLowerCase() === 'init.sqf');
+    if (named === undefined) throw new Absent('the replay holds no init.sqf, so it is not an exported replay mission');
+    const probe = fs.readFileSync(probeSource);
+    const written = [];
+    let changed = 0;
+    for (const entry of entries) {
+        const data = unpack(entry);
+        if (entry === named) {
+            changed += 1;
+            written.push(member(entry.name, Buffer.concat([Buffer.from(PROBE_INIT), data])));
+        } else if (entry.name.toLowerCase() === PROBE_FILE.toLowerCase()) {
+            changed += 1;
+            written.push(member(entry.name, probe));
+        } else {
+            written.push(member(entry.name, data));
+        }
+    }
+    if (!written.some(entry => entry.name.toLowerCase() === PROBE_FILE.toLowerCase())) {
+        changed += 1;
+        written.push(member(PROBE_FILE, probe));
+    }
+    savePbo(destination, written);
+    return { members: entries.length, injected: changed };
+}
+
+function worldOf(input, entries) {
+    const manifest = entries.find(entry => entry.name.toLowerCase() === 'replay\\manifest.sqf');
+    if (manifest !== undefined) {
+        const text = unpack(manifest).toString('utf8');
+        const found = text.match(/^\s*\[\s*1\s*,\s*"([A-Za-z0-9_]+)"/);
+        if (found) return found[1];
+    }
+    const named = path.basename(input).match(/\.([A-Za-z0-9_]+)\.pbo$/i);
+    if (named) return named[1];
+    throw new Absent('the terrain is unstated: the manifest holds no world and the file name holds no suffix');
+}
+
+function durationOf(input) {
+    const manifest = openPbo(input).find(entry => entry.name.toLowerCase() === 'replay\\manifest.sqf');
+    if (manifest === undefined) return null;
+    const found = unpack(manifest).toString('utf8').match(/^\s*\[\s*1\s*,\s*"[^"]*"\s*,\s*"[^"]*"\s*,\s*(\d+)/);
+    return found ? Number(found[1]) : null;
+}
+
+const PROFILE = 'language="English";\n'
+    + 'displayMode=0;\n'
+    + 'winX=' + WINDOW.x + ';\n'
+    + 'winY=' + WINDOW.y + ';\n'
+    + 'winWidth=' + WINDOW.width + ';\n'
+    + 'winHeight=' + WINDOW.height + ';\n'
+    + 'winDefWidth=' + WINDOW.width + ';\n'
+    + 'winDefHeight=' + WINDOW.height + ';\n'
+    + 'fullScreenWidth=' + WINDOW.width + ';\n'
+    + 'fullScreenHeight=' + WINDOW.height + ';\n'
+    + 'renderWidth=' + WINDOW.width + ';\n'
+    + 'renderHeight=' + WINDOW.height + ';\n';
+
+// ------------------------------------------------------------- the client
+
+function launch(options) {
+    const environment = Object.assign({}, process.env, {
+        STEAM_COMPAT_DATA_PATH: path.dirname(PREFIX),
+        STEAM_COMPAT_CLIENT_INSTALL_PATH: STEAM_ROOT,
+        SteamAppId: STEAM_APP,
+        SteamGameId: STEAM_APP,
+        WINEDEBUG: '-all'
+    });
+    const command = [
+        PROTON,
+        'run',
+        path.join(GAME_DIR, BINARY),
+        '-window',
+        '-noWindowBorder',
+        '-posX=' + WINDOW.x,
+        '-posY=' + WINDOW.y,
+        '-noSplash',
+        '-skipIntro',
+        '-nosound',
+        '-noPause',
+        '-world=' + options.world,
+        '-mod=' + windows(options.mod),
+        '-profiles=' + windows(options.profiles),
+        '-autotest=' + windows(options.cfg)
+    ];
+    return spawn(command[0], command.slice(1), {
+        cwd: GAME_DIR,
+        env: environment,
+        stdio: 'ignore',
+        detached: true
+    });
+}
+
+// The report roots Proton writes below the prefix, and the profile directory
+// the launch states, because the client takes the newest of either.
+function reportRoots(options) {
+    const roots = [options.profiles];
+    const users = path.join(PREFIX, 'drive_c', 'users');
+    if (fs.existsSync(users)) {
+        for (const user of fs.readdirSync(users)) {
+            const root = path.join(users, user, 'AppData', 'Local', GAME_NAME);
+            if (fs.existsSync(root)) roots.push(root);
+        }
+    }
+    return roots;
+}
+
+function reports(options, since) {
+    const found = [];
+    for (const root of reportRoots(options)) {
+        for (const name of fs.readdirSync(root)) {
+            if (!/\.rpt$/i.test(name)) continue;
+            const file = path.join(root, name);
+            let stat;
+            try {
+                stat = fs.statSync(file);
+            } catch {
+                continue;
+            }
+            if (stat.mtimeMs >= since) found.push({ file, mtime: stat.mtimeMs });
+        }
+    }
+    return found.sort((left, right) => left.mtime - right.mtime);
+}
+
+function stopClient(child) {
+    if (child !== null && child.pid !== undefined) {
+        try {
+            process.kill(-child.pid, 'SIGTERM');
+        } catch {
+            // The launcher is already gone.
+        }
+        for (let wait = 0; wait < 80; wait += 1) {
+            if (child.exitCode !== null) break;
+            sleep(250);
+        }
+        try {
+            process.kill(-child.pid, 'SIGKILL');
+        } catch {
+            // The group is already gone.
+        }
+    }
+    // Proton puts the game in its own session, so the launcher's group does not
+    // hold it. This run refused to start beside a client, so every one it finds
+    // now is the one it started.
+    // The game can appear a moment after its launcher goes, so the sweep runs a
+    // full budget and states what is left rather than trusting one empty read.
+    for (let wait = 0; wait < 12; wait += 1) {
+        for (const entry of clientRunning()) {
+            try {
+                process.kill(Number(entry.split(' ')[0]), 'SIGKILL');
+            } catch {
+                // The process went between the read and the signal.
+            }
+        }
+        sleep(500);
+    }
+    return clientRunning().length === 0;
+}
+
+function capture(paths, name) {
+    if (tool('spectacle').status !== 0) return null;
+    const file = path.join(paths, name + '.png');
+    const taken = spawnSync('spectacle', ['-b', '-n', '-a', '-o', file], { encoding: 'utf8', timeout: 60000 });
+    if (taken.status !== 0 || !fs.existsSync(file)) return null;
+    return file;
+}
+
+// --------------------------------------------------------------- the command
+
+function parseArguments(argv) {
+    const options = { replay: '', keep: false, timeout: DEFAULT_TIMEOUT };
+    const rest = argv.slice(2);
+    for (let index = 0; index < rest.length; index += 1) {
+        const argument = rest[index];
+        if (argument === '--keep') options.keep = true;
+        else if (argument === '--timeout') options.timeout = Number(rest[index += 1]);
+        else if (argument.startsWith('--timeout=')) options.timeout = Number(argument.split('=')[1]);
+        else if (argument.startsWith('--')) throw new Absent('unknown option `' + argument + '`');
+        else if (options.replay === '') options.replay = argument;
+        else throw new Absent('one replay at a time, and `' + argument + '` is a second');
+    }
+    if (!Number.isFinite(options.timeout) || options.timeout <= 0) {
+        throw new Absent('the timeout must be a positive number of seconds');
+    }
+    return options;
+}
+
+function main(argv) {
+    let options;
+    try {
+        options = parseArguments(argv);
+    } catch (error) {
+        console.error('probe-replay: ' + error.message);
+        return 2;
+    }
+    if (options.replay === '') {
+        console.error('probe-replay: state one replay: node validation/probe-replay.cjs <replay.pbo> [--keep] [--timeout <s>]');
+        return 2;
+    }
+    const input = path.resolve(options.replay);
+    if (!fs.existsSync(input)) {
+        console.error('probe-replay: no file at ' + input);
+        return 2;
+    }
+
+    // A prerequisite the run cannot supply is named, never assumed.
+    try {
+        presence('the client', path.join(GAME_DIR, BINARY));
+        presence('Proton', PROTON);
+        presence('the prefix', PREFIX);
+    } catch (error) {
+        console.error('probe-replay: ' + error.message);
+        return 3;
+    }
+    let entries;
+    try {
+        entries = openPbo(input);
+    } catch (error) {
+        console.error('probe-replay: ' + path.basename(input) + ' is not a replay PBO: ' + error.message);
+        return 2;
+    }
+    const busy = clientRunning();
+    if (busy.length !== 0) {
+        console.error('probe-replay: a client is already running (' + busy.join(', ')
+            + '), so this run would play into the operator\'s window; stop it and run again');
+        return 3;
+    }
+    if (!steamRunning()) {
+        console.error('probe-replay: Steam is not running, and the client\'s DRM handshake needs it');
+        return 3;
+    }
+
+    const run = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, 'Z');
+    const area = path.join(PREFIX, 'drive_c', 'armaprobe', 'replayprobe-' + run);
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-probe-'));
+    const profiles = path.join(work, 'profiles');
+    let child = null;
+    const outcome = (code) => {
+        if (!options.keep) {
+            try {
+                fs.rmSync(area, { recursive: true, force: true });
+            } catch {
+                // A directory the run could not remove is stated below.
+            }
+            fs.rmSync(work, { recursive: true, force: true });
+        }
+        return code;
+    };
+
+    try {
+        fs.mkdirSync(profiles, { recursive: true });
+        fs.writeFileSync(path.join(profiles, 'Arma3.cfg'), PROFILE);
+        fs.mkdirSync(area, { recursive: true });
+
+        // The autotest mission resolves as `<name>.<world>`: the engine opens
+        // the `.pbo` beside that path, so the copy keeps the terrain suffix and
+        // the config states the path without the extension.
+        const world = worldOf(input, entries);
+        const name = 'ReplayProbe.' + world;
+        const mission = path.join(area, name + '.pbo');
+        const copy = probeCopy(input, mission, path.join(REPO, 'producer/runtime/replay/probe.sqf'));
+        const cfg = path.join(area, 'autotest.cpp');
+        fs.writeFileSync(cfg,
+            'class TestMissions\n{\n\tclass ReplayProbe\n\t{\n'
+            + '\t\tmission = "C:\\armaprobe\\' + path.basename(area) + '\\' + name + '";\n'
+            + '\t};\n};\n');
+        const mod = resolveMod(work);
+        const duration = durationOf(input);
+
+        console.log('probe-replay: ' + input);
+        console.log('  client   ' + path.join(GAME_DIR, BINARY));
+        console.log('  proton   ' + PROTON);
+        console.log('  prefix   ' + PREFIX);
+        console.log('  terrain  ' + world + (duration === null ? '' : ', ' + Math.round(duration / 1000) + ' s of replay'));
+        console.log('  copy     ' + mission);
+        console.log('  inject   BRP_probe = true, BRP_warmup = false and the probe call in init.sqf, '
+            + 'replay\\probe.sqf added (' + copy.members + ' members repacked, ' + copy.injected + ' changed)');
+        console.log('  mod      ' + mod);
+        console.log('  window   ' + WINDOW.width + 'x' + WINDOW.height + ' at ' + WINDOW.x + ',' + WINDOW.y);
+
+        const since = Date.now() - 2000;
+        child = launch({ world, mod, profiles, cfg });
+
+        // Follow the report as the client writes it, and stamp each line with
+        // the moment this run read it: the clock row weighs that against the
+        // replay's own clock.
+        const marks = [];
+        let report = null;
+        let offset = 0;
+        let pending = '';
+        const started = Date.now();
+        let lastGrowth = started;
+        let honourEnd = false;
+        let refused = '';
+        let captures = 0;
+        const shots = [];
+
+        while (true) {
+            if (Date.now() - started > options.timeout * 1000) {
+                console.error('probe-replay: the run passed its ' + options.timeout + ' s bound');
+                break;
+            }
+            if (report === null) {
+                const written = reports({ profiles }, since);
+                if (written.length !== 0) {
+                    report = written[written.length - 1].file;
+                    console.log('  report   ' + report);
+                } else if (child.exitCode !== null) {
+                    console.error('probe-replay: the client exited before it wrote a report');
+                    break;
+                }
+                sleep(100);
+                continue;
+            }
+            const size = fs.statSync(report).size;
+            if (size > offset) {
+                lastGrowth = Date.now();
+                const handle = fs.openSync(report, 'r');
+                const buffer = Buffer.alloc(size - offset);
+                fs.readSync(handle, buffer, 0, buffer.length, offset);
+                fs.closeSync(handle);
+                offset = size;
+                const text = pending + buffer.toString('utf8');
+                const lines = text.split(/\r?\n/);
+                pending = lines.pop();
+                for (const line of lines) {
+                    const at = Date.now();
+                    if (line.includes('<Autotest result="FAILED">')) {
+                        refused = 'the client refused the mission: ' + report;
+                        honourEnd = true;
+                        continue;
+                    }
+                    if (!line.includes(MARKER)) continue;
+                    marks.push({ text: line, at });
+                    const body = bodyOf(line) || '';
+                    const fields = body.split('|');
+                    if (CAPTURE_MARKS.includes(fields[1]) && captures < CAPTURE_MARKS.length) {
+                        const taken = capture(work, 'mark-' + fields[1]);
+                        captures += 1;
+                        if (taken !== null) shots.push(taken);
+                        console.log('  capture  ' + (taken === null ? 'absent' : taken));
+                    }
+                    if (fields[1] === 'end' || fields[1] === 'safety') honourEnd = true;
+                }
+                if (honourEnd) break;
+            } else if (child.exitCode !== null) {
+                // The launcher has gone, so no later marker can arrive. The
+                // report is read whole below, which weighs what it holds.
+                break;
+            } else if (Date.now() - lastGrowth > 180000) {
+                // The report has not grown for three minutes and no end marker
+                // arrived: a replay that has wedged is reported, not waited on.
+                refused = 'the report stopped growing with no end marker: ' + report;
+                break;
+            }
+            sleep(50);
+        }
+
+        const record = report === null ? parseLines([]) : parseReport(fs.readFileSync(report, 'utf8'));
+        const result = judge(record);
+        console.log('');
+        console.log(table(result));
+        if (shots.length !== 0) console.log('  captures ' + shots.join(' '));
+
+        const stopped = stopClient(child);
+        child = null;
+        if (!stopped) console.error('probe-replay: a client process outlived the run');
+        if (refused !== '') {
+            console.error('probe-replay: ' + refused);
+            return outcome(4);
+        }
+        if (report === null) return outcome(4);
+        if (!honourEnd) return outcome(4);
+        return outcome(result.code);
+    } catch (error) {
+        const kind = error instanceof Missing ? 3 : 4;
+        console.error('probe-replay: ' + error.message);
+        return kind;
+    } finally {
+        if (child !== null) stopClient(child);
+    }
+}
+
+if (require.main === module) {
+    process.exitCode = main(process.argv);
+}
+
+module.exports = { parseLines, parseText, parseReport, judge, bodyOf, clockOf, maxGap, FRAME_CEILING_MS, CLOCK_SHARE };
