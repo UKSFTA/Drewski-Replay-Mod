@@ -125,6 +125,7 @@ function parseLines(entries) {
         seeked: null,
         forced: null,
         released: null,
+        display: null,
         steps: [],
         end: null,
         safety: null,
@@ -201,6 +202,13 @@ function parseLines(entries) {
             if (replayMs !== null && generation !== null) {
                 mark = { replayMs, generation };
                 record.seeked = Object.assign({ at }, mark);
+            }
+        } else if (kind === 'display' && fields.length >= 4) {
+            const missing = number(fields[2]);
+            const idd = number(fields[3]);
+            if (missing !== null && idd !== null) {
+                mark = { missing, idd };
+                record.display = Object.assign({ at }, mark);
             }
         } else if ((kind === 'forced' || kind === 'released') && fields.length >= 4) {
             const replayMs = number(fields[2]);
@@ -531,7 +539,9 @@ function judge(record, options) {
         const moved = forced !== null && released !== null ? released.replayMs - forced.replayMs : null;
         const resumed = forced === null ? 0 : facts.timing.filter(ms => ms > forced.replayMs).length;
         const failures = [];
+        const wrongDisplay = record.display === null || record.display.missing !== 0 || record.display.idd !== 49;
         if (forced === null || released === null) failures.push(5);
+        if (wrongDisplay) failures.push(9);
         if (moved !== null && moved <= 0) failures.push(6);
         if (held.length !== 1) failures.push(7);
         if (forced !== null && resumed === 0) failures.push(8);
@@ -542,7 +552,8 @@ function judge(record, options) {
                 ? 'no DRPROBE|forced and released pair'
                 : 'forced ' + forced.replayMs + ' ms, released '
                     + (released === null ? 'absent' : released.replayMs + ' ms, the clock moved ' + moved + ' ms')
-                    + ', ' + held.length + ' held line(s), ' + resumed + ' timing line(s) after it',
+                    + ', ' + held.length + ' held line(s), ' + resumed + ' timing line(s) after it'
+                    + (record.display === null ? ', no display mark' : ', display idd ' + record.display.idd),
             wedgeCode === 0);
     }
 

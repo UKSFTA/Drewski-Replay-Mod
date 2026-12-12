@@ -581,10 +581,12 @@ function maxGapOf(record) {
     ok(/above 0/.test(zero), 'a display opened for no time is refused');
 
     const forcedRecord = parseLines(healthy().concat([
+        line('DRPROBE|display|0|49', 61900),
         line('DRPROBE|forced|60000|62000', 62100),
         line('DRPROBE|released|70012|73000', 73000)
     ]));
     ok(forcedRecord.forced !== null && forcedRecord.forced.replayMs === 60000, 'the forced mark parses');
+    equal([forcedRecord.display.missing, forcedRecord.display.idd], [0, 49], 'the display mark parses');
     ok(forcedRecord.released !== null && forcedRecord.released.replayMs === 70012, 'the release mark parses');
 
     const good = judge(forcedRecord, {
@@ -617,6 +619,17 @@ function maxGapOf(record) {
     });
     equal(row(noTiming, 'wedge').ok, false, 'a profile that never resumed fails the row');
     equal(noTiming.code, 8, 'a hold the profile did not survive exits 8');
+
+    const wrong = judge(parseLines(healthy().concat([
+        line('DRPROBE|display|0|46', 61900),
+        line('DRPROBE|forced|60000|62000', 62100),
+        line('DRPROBE|released|70012|73000', 73000)
+    ])), {
+        openDisplay: 60000, openFor: 20000,
+        wedge: { held: [{ seconds: 10, by: 'interrupt display' }], timing: [75000] }
+    });
+    equal(row(wrong, 'wedge').ok, false, 'a display that is not the interrupt display fails the row');
+    equal(wrong.code, 9, 'a forced display that is not display 49 exits 9');
 
     const absent = judge(parseLines(healthy()), {
         openDisplay: 60000, openFor: 20000,

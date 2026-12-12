@@ -193,13 +193,21 @@ BRP_fnc_probeFrame={
             BRP_probeOpened=true;
             BRP_probeOpenedAt=BRP_time;
             BRP_probeHeld=diag_tickTime;
-            findDisplay 46 createDisplay "RscDisplayInterrupt";
+            // `createDialog` is the unary call that makes the display from its
+            // config, so its id is the one in the config: RscDisplayInterrupt is
+            // 49, which is the condition the runtime's hold tests. `createDisplay`
+            // is binary and makes a child with a new id, so it leaves 49 null.
+            createDialog "RscDisplayInterrupt";
+            private _probeId=findDisplay 49;
+            private _probeNull=if (isNull _probeId) then {1} else {0};
+            private _probeIdd=if (_probeNull==0) then {ctrlIDD _probeId} else {-1};
+            diag_log format ["DRPROBE|display|%1|%2",_probeNull,_probeIdd];
             diag_log format ["DRPROBE|forced|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
         };
         if (BRP_probeOpened && {!BRP_probeReleased} && {(diag_tickTime-BRP_probeHeld)*1000>=BRP_probeOpenFor}) then {
             BRP_probeReleased=true;
             diag_log format ["DRPROBE|released|%1|%2",round BRP_time,round ((diag_tickTime-BRP_probeStart)*1000)];
-            if (!isNull findDisplay 49) then {(findDisplay 49) closeDisplay 1;};
+            if (!isNull findDisplay 49) then {(findDisplay 49) closeDisplay 0;};
         };
         if (BRP_probeSeekLanded && {!_fresh}) then {
             if (_now-BRP_probeReadyAt>BRP_probeSlack+((BRP_duration-BRP_probeOffset)/1000)) exitWith {["run"] call BRP_fnc_probeSafety;};
