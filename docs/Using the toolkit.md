@@ -59,6 +59,7 @@ Run `drewski-replay --help` to print the verbs and their options. Run `drewski-r
 - The tool prints `Output folder:` before it starts, then one `Exporting round <n>` line for each round.
 - Without `--out`, the output folder is `replays` beside the log, or beside the folder you named. The tool prints the path. If it cannot create that folder, it uses `./replays` and says so.
 - Each round writes one replay PBO and one `.pbo.json` receipt beside it.
+- The receipt gains a `runtimeRevision` field, and the tool prints the same value as `Runtime revision <value>`. A replay keeps its own copy of the runtime. Reconvert the log to play a current runtime.
 - A cut-off log adds three fields to the receipt: `truncated: true`, `endedAtMs`, and `reason: "no-end-marker"`. A complete log adds none of them. A cut-off log also prints a `SOURCE_QUALITY_WARNING Round <n>` line, and the line names the time the log ends.
 - A `.log` input is staged as a temporary `.rpt` copy. The tool names the staged file.
 - `--session <n>` converts one round. Without it, the tool converts every round in the log.
@@ -73,6 +74,7 @@ Run `drewski-replay --help` to print the verbs and their options. Run `drewski-r
 - `replay` checks the replay PBO and copies it into the Arma 3 missions folder. It prints `Replay folder:` and a reminder to enable the viewer mod.
 - The tool finds that folder on Windows and in the Proton prefix on Linux. `--missions <folder>` chooses another folder. Give a destination or `--missions`, not both, because the tool refuses two destinations.
 - The tool creates the destination folder when it is missing.
+- `replay` compares the replay's runtime revision with the toolkit's. It prints one warning and still installs the replay when the two differ, or when the replay carries none. Read the warning, then reconvert the log to play the current runtime.
 - `install-replay` is the old name. It still works, and it prints `install-replay is now replay.`
 
 If the converter is missing, publish it:
