@@ -96,8 +96,12 @@ BRP_fnc_fidelityLine = {
     // longer than nine fields is joined from parts rather than trusted to %10.
     // `str` is used for the centimetres because `format` states a number past a
     // million in exponent form, which would lose the centimetre.
+    // The sample time is the replay second the sample belongs to, not the frame
+    // it happened to be taken on. A frame lands wherever the host gets to it, so
+    // the observed time differs between two runs of one replay; the scheduled
+    // time does not, which is what lets two runs be compared exactly.
     private _line = format ["FID|%1|%2|%3|%4|%5|%6|%7",
-        str (round BRP_time),
+        str (1000 * floor (BRP_time / 1000)),
         str _id,
         (str (round ((_pos select 0) * 100))) + "," + (str (round ((_pos select 1) * 100))) + "," + (str (round ((_pos select 2) * 100))),
         _stance,

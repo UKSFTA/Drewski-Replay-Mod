@@ -295,6 +295,8 @@ work and the effect cost.
 | `DREWSKI_WARMUP\|skipped=true` | `BRP_warmup` is false, so the viewer skipped the warm-up. |
 | `DREWSKI_WARMUP\|error=<text>` | The warm-up stopped on this error. Playback continues. |
 | `DREWSKI_EFFECT_BUDGET\|deferred=<n>\|queue=<n>` | Effect spawning is capped at two events per frame. `deferred` counts the events held back since the last line, and `queue` counts the events still waiting. The viewer writes the line at most once in five seconds. |
+| `DREWSKI_ENV\|drift=<value>\|applied=<value>\|engine=<value>\|count=<n>` | Another system in the mission replaced a recorded environment value, so the viewer put the recorded value back. `drift` names the value: `wind`, `overcast`, `fog`, `rain`, `waves` or `lightnings`. `applied` is the recorded target, `engine` is what the engine held, and `count` is the number of values put back since the previous line. The viewer writes the line at most once in 30 seconds. |
+| `DREWSKI_ENV\|note=<text>` | The viewer wrote this line once, before the first drift line, to explain why it reasserts the recorded values. |
 
 #### Summarise a viewer log
 

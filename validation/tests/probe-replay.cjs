@@ -12,7 +12,8 @@ const { spawnSync } = require('node:child_process');
 const { member, savePbo, openPbo, unpack } = require('../../producer/portable/lib/pbo-runtime.cjs');
 const {
     parseLines, parseText, judge, maxGap, fallbackClasses,
-    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, clockOf,
+    boundFor, probeCopy, probeInit, parseArguments, settingOf, seekOf, portOf,
+    serverConfig, serverBasicConfig, fidDifference, pairRow, clockOf,
     runtimePlan, checkoutRevision,
     FRAME_CEILING_MS, CLOCK_SHARE, LOAD_ALLOWANCE, RUN_SLACK, DEFAULT_TIMEOUT
 } = require('../probe-replay.cjs');
@@ -556,7 +557,49 @@ function maxGapOf(record) {
         [{ name: 'BRP_pool', value: 'false' }], 'a sound run takes a setting beside it');
 }
 
-// 14. A forced display is stated as two variables, and the run judges the hold.
+    // 14. `--server` takes a port, refuses the client-only options, and states
+    // a rotation that starts the mission it staged.
+{
+    const base = parseArguments(['node', 's', 'r.pbo', '--server']);
+    equal(base.server, true, '--server is a server run');
+    equal(base.port, 0, 'a server run takes a free port unless one is stated');
+    equal(parseArguments(['node', 's', 'r.pbo', '--server', '--port', '2310']).port, 2310,
+        '--port states the port');
+    equal(parseArguments(['node', 's', 'r.pbo', '--server', '--port=2400']).port, 2400,
+        '--port= states the port');
+    equal(parseArguments(['node', 's', 'r.pbo']).server, false, 'a plain run is a client run');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--port', '2310']), /--server/,
+        'a port without the server mode is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--server', '--capture']), /--capture/,
+        'a capture without a client window is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--server', '--port', '70000']), /--port/,
+        'a port outside the range is refused');
+    assert.throws(() => parseArguments(['node', 's', 'r.pbo', '--server', '--port', 'x']), /--port/,
+        'a port that is not a number is refused');
+
+    const cfg = serverConfig('ReplayProbe.Altis');
+    ok(/template = "ReplayProbe\.Altis";/.test(cfg), 'the rotation names the staged mission');
+    ok(/^BattlEye = 0;$/m.test(cfg), 'the run starts without BattlEye');
+    ok(/^password = "";$/m.test(cfg), 'the run starts without a password');
+}
+
+    // 15. A headless report is weighed by the same rows, and a server that
+    // holds control states so: no row is added, dropped or weakened.
+{
+    const headless = healthy();
+    headless.splice(4, 0, line('DRPROBE|focus|1|1000', 1500));
+    const client = judge(parseLines(healthy()));
+    const server = judge(parseLines(headless));
+    equal(server.rows.map(entry => entry.check), client.rows.map(entry => entry.check),
+        'a headless run states the same rows in the same order');
+    equal(server.pass, true, 'a healthy headless run passes');
+    equal(row(server, 'control').ok, true, 'a headless run holds control');
+    equal(row(server, 'replay end').ok, true, 'the end mark is weighed the same way');
+    equal(row(judge(parseLines(healthy().slice(0, 4))), 'replay end').ok, false,
+        'a report with no end mark still fails, server or client');
+}
+
+    // 16. A forced display is stated as two variables, and the run judges the hold.
 {
     const stated = parseArguments(['node', 's', 'r.pbo', '--open-display', '60000']);
     equal(stated.openDisplay, 60000, '--open-display states the replay time');
@@ -694,6 +737,32 @@ function maxGapOf(record) {
     });
     equal(row(slow, 'frame gap').ok, false, 'a long frame outside the window still fails the gap row');
     equal(row(slow, 'frame gap').measured, '1408 ms', 'the failing gap row states the frame it weighed');
+}
+
+    // 17. A headless run is weighed against its own frame ceiling, and the pair
+    // comparison states the first sample that differs.
+{
+    const slow = healthy();
+    slow[5] = line('DRPROBE|step|t5|5000|60|400', 6000);
+    const headless = judge(parseLines(slow), { ceiling: 500, gapName: 'headless frame gap' });
+    equal(row(headless, 'headless frame gap').ok, true, '400 ms holds a 500 ms headless ceiling');
+    equal(row(headless, 'headless frame gap').expected, 'at most 500 ms after the first second',
+        'the headless row states its own number');
+    ok(headless.rows.every(entry => entry.check !== 'frame gap'),
+        'a headless run states no client frame row');
+
+    const client = judge(parseLines(slow));
+    equal(row(client, 'frame gap').ok, false, 'the same 400 ms fails the client ceiling');
+    equal(row(client, 'frame gap').expected, 'at most 250 ms after the first second',
+        'the client ceiling is unchanged');
+
+    const one = [{ t: 0, id: 0, pos: [1, 2, 3] }, { t: 1000, id: 0, pos: [1, 2, 3] }];
+    const two = [{ t: 0, id: 0, pos: [1, 2, 3] }, { t: 1000, id: 0, pos: [1, 2, 4] }];
+    equal(fidDifference(one, one), '', 'two identical sample sets state no difference');
+    ok(/sample 1:/.test(fidDifference(one, two)), 'the first differing sample is named with its index');
+    equal(pairRow('', 2).ok, true, 'an identical pair passes');
+    equal(pairRow('', 0).ok, false, 'a pair with no samples cannot pass');
+    equal(pairRow(fidDifference(one, two), 2).ok, false, 'a differing pair fails');
 }
 
 fs.rmSync(folder, { recursive: true, force: true });
