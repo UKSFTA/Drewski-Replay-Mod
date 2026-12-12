@@ -725,7 +725,7 @@ BRP_fnc_environmentFrame = {
                 BRP_envBase set ["wind",_engine];
             } else {
                 private _base=BRP_envBase get "wind";
-                private _shift=sqrt ((((_engine select 0)-(_base select 0))^2)+(((_engine select 1)-(_base select 1))^2));
+                private _shift=_engine distance2D _base;
                 _differ=_shift>_tolerance;
                 // Only a large difference is another system: the engine's own
                 // model and its lag after a recorded change are far smaller.
