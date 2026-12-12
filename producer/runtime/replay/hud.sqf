@@ -185,19 +185,21 @@ BRP_fnc_labels = {
         if (count _def>0 && {!_expired}) then {
             private _color=[[0.4,0.85,1,0.9],[1,0.5,0.38,0.9],[0.58,0.85,0.53,0.9],[0.85,0.8,0.66,0.9]] select (((_def select 6)-1) max 0 min 3);
             if (_id==BRP_selected) then {_color=[1,0.85,0.3,1];};
-            private _text=_def select 4;
+            // A label is rebuilt for every tracking row on every frame, so the
+            // pieces are collected and joined once instead of appended in turn.
+            private _pieces=[_def select 4];
             private _v=[(_c select 3) select 0] call BRP_fnc_payload;
-            if (_text!="") then {
-                if (_o getVariable ["BRP_dead",false]) then {_text=_text+" [DEAD]";} else {
+            if ((_pieces select 0)!="") then {
+                if (_o getVariable ["BRP_dead",false]) then {_pieces pushBack " [DEAD]";} else {
                     if (count _v>=23) then {
-                        if ((_v select 5)||{(_v select 2)=="INCAPACITATED"}) then {_text=_text+" [DOWN]";};
+                        if ((_v select 5)||{(_v select 2)=="INCAPACITATED"}) then {_pieces pushBack " [DOWN]";};
                         // Field 6 is ACE handcuffs in older recordings and false in new ones.
                         // Fields 7 and 8 carry the engine captive flag, which covers surrender and escort.
-                        if ((_v select 6) || {(_v select 7) || {(_v select 8)}}) then {_text=_text+" [RESTRAINED]";};
+                        if ((_v select 6) || {(_v select 7) || {(_v select 8)}}) then {_pieces pushBack " [RESTRAINED]";};
                     };
                 };
             };
-            drawIcon3D ["",_color,_pos,0,0,0,_text,1,0.025,"RobotoCondensed","center",false,0,_offset];
+            drawIcon3D ["",_color,_pos,0,0,0,(_pieces joinString ""),1,0.025,"RobotoCondensed","center",false,0,_offset];
             BR102_pickRows pushBack [_id,[_screen select 0,(_screen select 1)+_offset]];
         };
     } forEach _near;

@@ -121,6 +121,9 @@ BRP_fnc_animate={
     _actor setVariable ["BRP_nativeTransition",[]];
     _actor setVariable ["BRP_phaseHandoff",[]];
     _actor setVariable ["BR96_controller",nil];
+    // Read by name in BRP_fnc_gesturePose (animation.sqf) through the shared
+    // local scope of a call chain: true keeps the gesture set above, because an
+    // absent or false value makes that function clear it again.
     private _BR96ownsGesture=_ordinary;
     [_actor,_a,_b,_fraction,_movesName,false,toLower _body,_speed] call BRP_fnc_gesturePose;
     [_actor,false] call BRP_fnc_magazinePose;

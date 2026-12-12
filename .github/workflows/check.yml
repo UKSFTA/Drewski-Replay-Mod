@@ -113,6 +113,8 @@ jobs:
         run: node producer/tests/json.cjs --engine pwsh
       - name: Game data folder resolution
         run: node producer/tests/game-data.cjs
+      - name: Tracking label text
+        run: node producer/tests/hud-label.cjs
   packer:
     runs-on: ${{ matrix.os }}
     strategy:
